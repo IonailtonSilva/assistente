@@ -1,0 +1,5 @@
+.streamlit/secrets.toml
+config_assistente.json
+__pycache__/
+venv/
+ouvinte_voz/
