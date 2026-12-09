@@ -825,6 +825,7 @@ HTML_VISUALIZADOR = r"""<!DOCTYPE html>
   #tl{flex:1;min-width:60px;accent-color:#4fd8ff;cursor:pointer}
   #tempo{flex:none;font-size:12px;color:#cdeaf5;font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
   #bplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;border:0;border-radius:10px;padding:8px 14px;background:#fff;color:#000;font-weight:700;cursor:pointer}
+  #box.full #bfechar{position:absolute;top:10px;right:10px;z-index:5;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.65);box-shadow:0 2px 10px rgba(0,0,0,.5)}
 </style></head><body>
 <div id="jarvis-player-marca" style="display:none"></div>
 <div id="box">
@@ -1483,7 +1484,9 @@ HTML_OUVINTE = r"""<!DOCTYPE html>
   #ponto.ocupado{background:#f59e0b}
   #ponto.erro{background:#ef4444}
   @keyframes pulsa{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
-  #txt{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #txt{flex:1;min-width:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+  #linha{align-items:flex-end}
+  #btn{flex:none;align-self:flex-end}
   button{border:1px solid rgba(128,128,128,.45);background:transparent;color:inherit;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:13px}
   button.grande{background:#22c55e;border-color:#22c55e;color:#fff;font-weight:600;font-size:15px;padding:9px 18px;border-radius:10px}
 </style></head><body>
@@ -1626,7 +1629,9 @@ window.addEventListener('message', (e) => {
     const args = d.args || {};
     IDIOMA = args.idioma || 'pt-BR';
     const novoModo = args.modo || 'continuo';
-    streamlit('streamlit:setFrameHeight', {height: novoModo === 'toque' ? 58 : 46});
+    const ajustarAltura = () => streamlit('streamlit:setFrameHeight', {height: Math.max(novoModo === 'toque' ? 58 : 46, document.getElementById('linha').scrollHeight)});
+    ajustarAltura();
+    new ResizeObserver(ajustarAltura).observe(document.getElementById('linha'));
     if (!iniciado) { iniciado = true; MODO = novoModo; iniciarModo(); }
     else if (novoModo !== MODO) {  // o modo foi trocado nas configurações
       MODO = novoModo; try { if (rec) rec.stop(); } catch (err) {} iniciarModo();
@@ -2485,8 +2490,8 @@ st.session_state.setdefault("ultimo_id_voz", None)
 st.session_state.setdefault("ultima_resposta", 0.0)
 
 valor = None
-if maos_livres:
-    valor = _preparar_ouvinte()(idioma="pt-BR", modo=modo_escuta, key="ouvinte", default=None)
+modo_microfone = modo_escuta if maos_livres else "toque"
+valor = _preparar_ouvinte()(idioma="pt-BR", modo=modo_microfone, key="ouvinte", default=None)
 with st.expander("🎙️ Gravar manualmente"):
     gravacao = st.audio_input("Toque, fale e toque de novo para enviar")
 desenhar_historico()
@@ -2540,7 +2545,7 @@ desenhar_anexos()
 chamada = None
 texto_voz = None
 
-if maos_livres and valor and valor.get("id") != st.session_state.ultimo_id_voz:
+if valor and valor.get("id") != st.session_state.ultimo_id_voz:
     st.session_state.ultimo_id_voz = valor["id"]  # evita reprocessar a mesma fala
     texto_voz = corrigir_nome_usuario(valor["texto"])
 
