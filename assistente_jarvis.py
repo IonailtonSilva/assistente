@@ -876,6 +876,16 @@ function avisar(msg) {  // fala com o ouvinte do microfone (outro iframe da pág
   } catch (e) {}
 }
 
+function ajustarPosicaoCompacta() {
+  if (!fe || cheio || leitura) return;
+  try {
+    const entrada = window.parent.document.querySelector('[data-testid="stChatInput"]');
+    if (!entrada) return;
+    const topo = entrada.getBoundingClientRect().top;
+    const altura = window.parent.innerHeight || window.innerHeight;
+    fe.style.bottom = Math.max(12, altura - topo + 12) + 'px';
+  } catch (e) {}
+}
 function aplicar() {
   if (!VISIVEL) {  // sem gráfico: o player fica invisível, mas continua tocando
     if (fe) Object.assign(fe.style, {position: 'fixed', right: '0', bottom: '0', top: 'auto', left: 'auto', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none', border: '0', display: 'block'});
@@ -891,6 +901,8 @@ document.getElementById('bfechar').onclick = () => {
   else if (fe) { fe.style.display = 'none'; }
 };
 aplicar();
+ajustarPosicaoCompacta();
+setInterval(ajustarPosicaoCompacta, 400);  // acompanha a barra quando ela muda de altura ou posição
 
 function medir() {
   const d = window.devicePixelRatio || 1;
