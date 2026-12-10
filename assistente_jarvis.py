@@ -825,14 +825,15 @@ HTML_VISUALIZADOR = r"""<!DOCTYPE html>
   #tl{flex:1;min-width:60px;accent-color:#4fd8ff;cursor:pointer}
   #tempo{flex:none;font-size:12px;color:#cdeaf5;font-variant-numeric:tabular-nums;min-width:86px;text-align:right}
   #bplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;border:0;border-radius:10px;padding:8px 14px;background:#fff;color:#000;font-weight:700;cursor:pointer}
-  #box.full #bfechar{position:absolute;top:10px;right:10px;z-index:5;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.65);box-shadow:0 2px 10px rgba(0,0,0,.5)}
+  #bfechar{position:absolute;top:10px;right:10px;z-index:10;background:rgba(0,0,0,.78);border:1px solid rgba(255,255,255,.7);box-shadow:0 2px 10px rgba(0,0,0,.5)}
+  #barra{padding-right:54px}
+  #box.full #barra{padding-right:66px}
   @media(max-width:640px){
     #vm,#vp,#bler{display:none}
-    #barra,#box.full #barra{height:60px;padding:0 8px;gap:5px}
+    #barra,#box.full #barra{height:60px;padding:0 52px 0 8px;gap:5px}
     .b{min-width:30px}
     #tl{min-width:32px}
     #tempo{min-width:56px;font-size:11px}
-    #box.full #bfechar{position:static;z-index:auto;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.65);box-shadow:none}
   }
 </style></head><body>
 <div id="jarvis-player-marca" style="display:none"></div>
@@ -846,8 +847,8 @@ HTML_VISUALIZADOR = r"""<!DOCTYPE html>
     <span id="tempo">0:00 / 0:00</span>
     <button class="b" id="bler" title="Modo leitura (tela cheia, estilo Kindle)">📖</button>
     <button class="b" id="bmax" title="Tela cheia">⛶</button>
-    <button class="b" id="bfechar" title="Fechar">✕</button>
   </div>
+  <button class="b" id="bfechar" title="Fechar player">✕</button>
   <button id="bplay">▶ Tocar</button>
 </div>
 <audio id="a"></audio>
