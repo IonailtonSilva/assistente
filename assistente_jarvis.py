@@ -143,6 +143,28 @@ def tom_atual():
     return st.session_state.get("cfg", {}).get("tom", "Formal")
 
 
+def _fb_contexto_aprendizado(limite=6):
+    """Traz feedback recente para orientar respostas futuras, sem retreinar o modelo."""
+    eng = _db()
+    if eng is None:
+        return ""
+    try:
+        with eng.connect() as c:
+            rows = c.execute(sql_text(
+                "SELECT nota, comentario, pergunta, resposta FROM feedback "
+                "WHERE nota=-1 OR comentario IS NOT NULL ORDER BY criado DESC LIMIT :limite"
+            ), {"limite": limite}).fetchall()
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    linhas = []
+    for nota, comentario, pergunta, resposta in rows:
+        observacao = (comentario or ("Avaliação positiva." if nota == 1 else "A avaliação foi negativa.")).strip()
+        linhas.append(f"- Avaliação: {observacao[:400]} | Pergunta: {(pergunta or '')[:250]}")
+    return "\n\nPreferências aprendidas com feedback anterior (use como orientação, sem repetir dados pessoais):\n" + "\n".join(linhas)
+
+
 def montar_sistema():
     nome = carregar_nome()
     if nome:
@@ -170,7 +192,8 @@ def montar_sistema():
             "Você é um assistente de voz de engenharia: educado, culto e com um leve toque de humor, "
             f"no estilo do J.A.R.V.I.S. Trate o usuário por {NOME_USUARIO}."
         )
-    return f"""{estilo} Responda em português do Brasil. {identidade}
+    return f"""{estilo} Responda no idioma usado pelo usuário: português do Brasil quando ele escrever/falar em português e inglês natural e correto quando usar inglês. Se o usuário pedir prática de inglês, mantenha a conversa em inglês, adapte o nível ao dele e corrija erros com gentileza: mostre uma forma mais natural e uma explicação curta, sem interromper o assunto. Não traduza automaticamente para português, a menos que seja solicitado. Em assuntos técnicos, prefira termos ingleses correntes e explique-os claramente quando necessário. {identidade}
+- Em inglês, escreva e fale com gramática, vocabulário e pronúncia naturais. Prefira frases claras e idiomáticas, revise concordância, tempos verbais, artigos e preposições antes de responder. Se não tiver certeza de um termo técnico, diga isso e explique a alternativa.
 - Para qualquer cálculo, use as ferramentas (não calcule de cabeça) e APRESENTE a memória de
   cálculo passo a passo, com fórmula, valores substituídos e unidades, porque o usuário vai
   refazer à mão para aprender.
@@ -183,7 +206,7 @@ def montar_sistema():
 - Ao final de TODA resposta, escreva uma última linha começando exatamente com "FALA:" seguida
   de um resumo para ser lido em voz alta: 1 a 3 frases curtas, naturais e no mesmo tom da conversa, sem fórmulas, símbolos,
   tabelas ou markdown (diga "metros por segundo" e não "m/s"). Essas restrições valem SÓ para a linha FALA: no texto acima dela use Markdown normalmente e escreva as equações em LaTeX, com um cifrão em cada lado no meio da frase e dois cifrões em cada lado em linha própria (nunca com parênteses ou colchetes precedidos de barra invertida). O resumo deve conter o conteúdo principal (conceito, resultado numérico ou conclusão) e NUNCA apenas avisar que você explicou ou calculou algo. O passo a passo completo fica
-  só no texto, acima da linha FALA.\n\nData e hora agora: {data_hora_atual()}{contexto_arquivos()}{contexto_biblioteca()}"""
+  só no texto, acima da linha FALA. Escreva a linha FALA no mesmo idioma da resposta, salvo pedido explícito de outro idioma.\n\nData e hora agora: {data_hora_atual()}{contexto_arquivos()}{contexto_biblioteca()}{_fb_contexto_aprendizado()}"""
 
 
 def _passos(*linhas: str) -> str:
