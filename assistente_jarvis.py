@@ -417,6 +417,20 @@ def _get_json(url, timeout=8):
         return json.loads(r.read().decode("utf-8"))
 
 
+@st.cache_data(ttl=30 * 24 * 60 * 60, max_entries=256, show_spinner=False)
+def _geocodificar_cidade(cidade):
+    return _get_json("https://geocoding-api.open-meteo.com/v1/search?"
+                     + urllib.parse.urlencode({"name": cidade, "count": 1, "language": "pt"}))
+
+
+@st.cache_data(ttl=15 * 60, max_entries=256, show_spinner=False)
+def _previsao_clima(latitude, longitude):
+    return _get_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+        "latitude": latitude, "longitude": longitude, "timezone": "auto", "forecast_days": 3,
+        "current": "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"}))
+
+
 CLIMA_CODIGOS = {0: "céu limpo", 1: "predominantemente limpo", 2: "parcialmente nublado", 3: "nublado",
                  45: "neblina", 48: "neblina com geada", 51: "garoa fraca", 53: "garoa", 55: "garoa forte",
                  61: "chuva fraca", 63: "chuva", 65: "chuva forte", 66: "chuva congelante", 67: "chuva congelante forte",
@@ -439,15 +453,11 @@ def clima_atual(cidade=""):
     if not cidade:
         return "Cidade não informada. Pergunte a cidade ao usuário (ele pode dizer 'minha cidade é ...' para eu guardá-la)."
     try:
-        geo = _get_json("https://geocoding-api.open-meteo.com/v1/search?"
-                        + urllib.parse.urlencode({"name": cidade, "count": 1, "language": "pt"}))
+        geo = _geocodificar_cidade(cidade.casefold())
         if not geo.get("results"):
             return f"Não encontrei a cidade '{cidade}'. Peça ao usuário para confirmar o nome."
         c = geo["results"][0]
-        d = _get_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
-            "latitude": c["latitude"], "longitude": c["longitude"], "timezone": "auto", "forecast_days": 3,
-            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m",
-            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"}))
+        d = _previsao_clima(c["latitude"], c["longitude"])
     except Exception as e:
         return f"Não consegui consultar o clima agora ({type(e).__name__}). Verifique a internet."
     a, dia = d["current"], d["daily"]
