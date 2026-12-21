@@ -2346,19 +2346,35 @@ def desenhar_historico():
 
 
 def responder_gemini(pergunta, api_key, modelo, n_gemini):
-    """Responde com o Gemini; se ele continuar sobrecarregado e houver chave do Claude, responde com o Claude."""
+    """Usa o modelo escolhido ou percorre a lista Gemini ao atingir cota/indisponibilidade."""
     ss = st.session_state
-    ss.historico_gemini.append(types.Content(role="user", parts=partes_gemini(pergunta)))
-    try:
-        return executar_agente_gemini(genai.Client(api_key=api_key), ss.historico_gemini, modelo), None
-    except Exception as e:
-        chave_c = obter_chave("ANTHROPIC_API_KEY") or ss.cfg["chaves"].get("Claude", "")
-        if not (ss.cfg.get("reserva_auto", True) and chave_c and _e_sobrecarga(e)):
-            raise
-        del ss.historico_gemini[n_gemini:]
-        st.toast("O Gemini continua sobrecarregado. Respondendo com o Claude desta vez...")
-        ss.mensagens = reconstruir_contextos(ss.chat)[0] + [{"role": "user", "content": conteudo_claude(pergunta)}]
-        return executar_agente(anthropic.Anthropic(api_key=chave_c, max_retries=4), ss.mensagens), "Claude"
+    modelos = [modelo]
+    if ss.cfg.get("gemini_auto", True):
+        configurados = [m.strip() for m in ss.cfg.get("modelos_gemini", "").splitlines() if m.strip()]
+        modelos = list(dict.fromkeys([modelo] + configurados))
+    erro = None
+    for indice, candidato in enumerate(modelos):
+        ss.historico_gemini[:] = ss.historico_gemini[:n_gemini]
+        ss.historico_gemini.append(types.Content(role="user", parts=partes_gemini(pergunta)))
+        try:
+            resposta = executar_agente_gemini(genai.Client(api_key=api_key), ss.historico_gemini, candidato)
+            if candidato != modelo:
+                st.toast(f"Limite/indisponibilidade em {modelo}; resposta gerada por {candidato}.")
+            ss.cfg["modelo_gemini"] = candidato
+            return resposta, None
+        except Exception as e:
+            erro = e
+            if not _e_sobrecarga(e) or indice == len(modelos) - 1:
+                break
+            st.toast(f"{candidato} indispon?vel ou sem cota. Tentando {modelos[indice + 1]}...")
+    ss.historico_gemini[:] = ss.historico_gemini[:n_gemini]
+    e = erro
+    chave_c = obter_chave("ANTHROPIC_API_KEY") or ss.cfg["chaves"].get("Claude", "")
+    if not (ss.cfg.get("reserva_auto", True) and chave_c and _e_sobrecarga(e)):
+        raise e
+    st.toast("Os modelos Gemini configurados n?o est?o dispon?veis. Respondendo com o Claude...")
+    ss.mensagens = reconstruir_contextos(ss.chat)[0] + [{"role": "user", "content": conteudo_claude(pergunta)}]
+    return executar_agente(anthropic.Anthropic(api_key=chave_c, max_retries=4), ss.mensagens), "Claude"
 
 
 # ===============================================================
@@ -2410,6 +2426,7 @@ CELULAR = e_celular()
 PADROES_CFG = {
     "provedor": "Gemini", "tom": "Formal", "chaves": {},
     "modelo_gemini": obter_chave("GEMINI_MODEL") or MODELO_GEMINI_PADRAO,
+    "modelos_gemini": "gemini-2.5-flash\ngemini-2.5-flash-lite", "gemini_auto": True,
     "voz_ligada": True, "fala_modo": "Resposta completa", "rolar": True, "modo_leitura": True, "justificar": True, "voz_nome": list(VOZES)[0], "vel_voz": 0,
     "mostrar_grafico": True, "grafico_cheio": False,
     "hud": True, "reserva_auto": True, "usar_biblioteca": True, "n_trechos": 5, "maos_livres": True, "toque_e_fale": CELULAR, "exigir_nome": not CELULAR,
@@ -2454,7 +2471,9 @@ with st.sidebar:
                 cfg["chaves"][_prov] = st.text_input(f"API Key ({_prov})", type="password", key=f"w_chave_{_prov}",
                                                      value=cfg["chaves"].get(_prov, ""))
             if _prov == "Gemini":
-                cfg["modelo_gemini"] = st.text_input("Modelo Gemini", value=cfg["modelo_gemini"], key="w_modelo")
+                cfg["modelo_gemini"] = st.text_input("Modelo Gemini (sele??o manual)", value=cfg["modelo_gemini"], key="w_modelo")
+                cfg["gemini_auto"] = st.checkbox("Trocar automaticamente se o modelo atingir cota ou ficar indispon?vel", value=cfg["gemini_auto"], key="w_gemini_auto")
+                cfg["modelos_gemini"] = st.text_area("Modelos Gemini alternativos (um ID por linha)", value=cfg["modelos_gemini"], key="w_modelos_gemini", help="O modelo manual ? tentado primeiro. Informe IDs dispon?veis para sua conta Google AI.")
             cfg["reserva_auto"] = st.checkbox("🔁 Se o Gemini estiver sobrecarregado, responder com o Claude (precisa da chave do Claude)",
                                               value=cfg["reserva_auto"], key="w_reserva_auto")
 
