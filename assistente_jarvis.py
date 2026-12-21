@@ -2366,7 +2366,7 @@ def responder_gemini(pergunta, api_key, modelo, n_gemini):
             erro = e
             if not _e_sobrecarga(e) or indice == len(modelos) - 1:
                 break
-            st.toast(f"{candidato} indispon?vel ou sem cota. Tentando {modelos[indice + 1]}...")
+            st.toast(f"{candidato} indisponivel ou sem cota. Tentando {modelos[indice + 1]}...")
     ss.historico_gemini[:] = ss.historico_gemini[:n_gemini]
     e = erro
     chave_c = obter_chave("ANTHROPIC_API_KEY") or ss.cfg["chaves"].get("Claude", "")
@@ -2472,7 +2472,7 @@ with st.sidebar:
                                                      value=cfg["chaves"].get(_prov, ""))
             if _prov == "Gemini":
                 cfg["modelo_gemini"] = st.text_input("Modelo Gemini (sele??o manual)", value=cfg["modelo_gemini"], key="w_modelo")
-                cfg["gemini_auto"] = st.checkbox("Trocar automaticamente se o modelo atingir cota ou ficar indispon?vel", value=cfg["gemini_auto"], key="w_gemini_auto")
+                cfg["gemini_auto"] = st.checkbox("Trocar automaticamente se o modelo atingir cota ou ficar indisponivel", value=cfg["gemini_auto"], key="w_gemini_auto")
                 cfg["modelos_gemini"] = st.text_area("Modelos Gemini alternativos (um ID por linha)", value=cfg["modelos_gemini"], key="w_modelos_gemini", help="O modelo manual ? tentado primeiro. Informe IDs dispon?veis para sua conta Google AI.")
             cfg["reserva_auto"] = st.checkbox("🔁 Se o Gemini estiver sobrecarregado, responder com o Claude (precisa da chave do Claude)",
                                               value=cfg["reserva_auto"], key="w_reserva_auto")
