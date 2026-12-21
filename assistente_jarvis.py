@@ -1258,11 +1258,30 @@ iniciar();
 
 
 def _html(codigo, altura=0):
-    """Mostra HTML/JS numa moldura da página (st.iframe nas versões novas do Streamlit)."""
+    """Mostra HTML/JS numa moldura da pagina."""
     if hasattr(st, "iframe"):
-        st.iframe(codigo, height=max(1, altura))  # st.iframe não aceita altura 0
+        st.iframe(codigo, height=max(1, altura))
     else:
         components.html(codigo, height=altura)
+
+
+def botoes_rolagem_rapida():
+    """Controles para subir ao inicio ou descer ao fim da conversa."""
+    codigo = """<!doctype html><html><body style="margin:0;font-family:Arial,sans-serif">
+    <div style="display:flex;gap:6px">
+      <button onclick="rolar('top')" title="Subir rapidamente">? Subir</button>
+      <button onclick="rolar('bottom')" title="Descer rapidamente">? Descer</button>
+    </div>
+    <script>
+    function rolar(direcao) {
+      try {
+        const doc = window.parent.document;
+        const alvo = doc.querySelector('[data-testid="stMain"]') || doc.scrollingElement;
+        alvo.scrollTo({top: direcao === 'top' ? 0 : alvo.scrollHeight, behavior: 'smooth'});
+      } catch (e) {}
+    }
+    </script></body></html>"""
+    _html(codigo, altura=34)
 
 
 def tocar_com_grafico(audio_mp3, tela_cheia=False, visivel=True, pesos=None, completo=True, rolar=False, leitura="nao", mapa=None, nblocos=1, justificar=True):
@@ -2636,6 +2655,7 @@ for i, (papel, texto) in enumerate(st.session_state.chat):
     with st.chat_message(papel):
         st.write(texto)
         if papel == "assistant":
+            botoes_rolagem_rapida()
             b1, b2, b3, _ = st.columns([1, 1, 1, 7])
             if voz_ligada and b1.button("🔊", key=f"ouvir_{i}", help="Ouvir esta resposta"):
                 tocar_texto(texto)
@@ -2772,6 +2792,7 @@ if pergunta:
         sinalizar_retomar()
         st.stop()
     st.chat_message("assistant").write(texto)
+    botoes_rolagem_rapida()
     st.session_state.chat += [("user", pergunta), ("assistant", texto)]
     salvar_conversa()
     st.session_state.ultima_resposta = time.time()
