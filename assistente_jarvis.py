@@ -2435,8 +2435,14 @@ st.session_state.setdefault("cfg", {})
 cfg = st.session_state.cfg
 for _k, _v in PADROES_CFG.items():
     cfg.setdefault(_k, _v)
-if cfg.get("modelo_gemini") == "gemini-3.5-flash-lite":
+if cfg.get("modelo_gemini") in ("gemini-2.5-flash-lite", "gemini-2.5-flash"):
     cfg["modelo_gemini"] = MODELO_GEMINI_PADRAO
+elif cfg.get("modelo_gemini") == "gemini-3.5-flash-lite":
+    cfg["modelo_gemini"] = MODELO_GEMINI_PADRAO
+cfg["modelos_gemini"] = "\n".join(
+    MODELO_GEMINI_PADRAO if m.strip() in ("gemini-2.5-flash-lite", "gemini-2.5-flash") else m.strip()
+    for m in cfg.get("modelos_gemini", "").splitlines() if m.strip()
+)
 st.session_state.setdefault("config_aberta", False)
 
 # Código para abrir as configurações: defina CODIGO_CONFIG no secrets.toml (ou variável de ambiente).
