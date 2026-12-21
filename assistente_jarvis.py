@@ -2426,7 +2426,7 @@ CELULAR = e_celular()
 PADROES_CFG = {
     "provedor": "Gemini", "tom": "Formal", "chaves": {},
     "modelo_gemini": obter_chave("GEMINI_MODEL") or MODELO_GEMINI_PADRAO,
-    "modelos_gemini": "gemini-2.5-flash\ngemini-2.5-flash-lite", "gemini_auto": True,
+    "modelos_gemini": "gemini-3.5-flash-lite", "gemini_auto": True,
     "voz_ligada": True, "fala_modo": "Resposta completa", "rolar": True, "modo_leitura": True, "justificar": True, "voz_nome": list(VOZES)[0], "vel_voz": 0,
     "mostrar_grafico": True, "grafico_cheio": False,
     "hud": True, "reserva_auto": True, "usar_biblioteca": True, "n_trechos": 5, "maos_livres": True, "toque_e_fale": CELULAR, "exigir_nome": not CELULAR,
@@ -2471,7 +2471,7 @@ with st.sidebar:
                 cfg["chaves"][_prov] = st.text_input(f"API Key ({_prov})", type="password", key=f"w_chave_{_prov}",
                                                      value=cfg["chaves"].get(_prov, ""))
             if _prov == "Gemini":
-                cfg["modelo_gemini"] = st.text_input("Modelo Gemini (sele??o manual)", value=cfg["modelo_gemini"], key="w_modelo")
+                cfg["modelo_gemini"] = st.text_input("Modelo Gemini (seleção manual)", value=cfg["modelo_gemini"], key="w_modelo")
                 cfg["gemini_auto"] = st.checkbox("Trocar automaticamente se o modelo atingir cota ou ficar indisponivel", value=cfg["gemini_auto"], key="w_gemini_auto")
                 cfg["modelos_gemini"] = st.text_area("Modelos Gemini alternativos (um ID por linha)", value=cfg["modelos_gemini"], key="w_modelos_gemini", help="O modelo manual ? tentado primeiro. Informe IDs dispon?veis para sua conta Google AI.")
             cfg["reserva_auto"] = st.checkbox("🔁 Se o Gemini estiver sobrecarregado, responder com o Claude (precisa da chave do Claude)",
