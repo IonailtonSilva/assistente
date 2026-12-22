@@ -1668,66 +1668,6 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   if (seguir) seguir.style.display = parado ? '' : 'none';
   if (rotulo) rotulo.textContent = audio.paused ? '' : (parado ? 'Você rolou: acompanhamento pausado' : 'Acompanhando a leitura');
   if (audio.paused && !esperando) return;
-  if (!ov._bl) {
-    let raiz = ov.querySelector('.pag');
-    while (raiz.children.length === 1 && raiz.children[0].tagName === 'DIV' && !/katex|math/.test(raiz.children[0].className)) raiz = raiz.children[0];
-    const lista = [];
-    for (const el of raiz.children) {
-      if ((el.tagName === 'UL' || el.tagName === 'OL') && el.children.length) {
-        for (const li of el.children) lista.push(li);
-      } else {
-        lista.push(el);
-      }
-    }
-    ov._bl = lista; ov._i = -1;
-  }
-  const bl = ov._bl;
-  if (!bl.length) return;
-  let pos;
-  if (MAPA.length) {
-    const m = MAPA[Math.min(idx, MAPA.length - 1)];
-    const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-    const tAtual = Math.min(dur, audio.currentTime + 0.20);
-    pos = (m[0] + m[1] + (m[2] - m[1]) * (dur ? Math.min(1, tAtual / dur) : 0)) * (bl.length / Math.max(1, NBLOCOS));
-  } else pos = progresso() * bl.length;
-  const i = Math.max(0, Math.min(bl.length - 1, Math.floor(pos))), frac = Math.max(0, Math.min(1, pos - i));
-  if (ov._i !== i) { if (ov._i >= 0) bl[ov._i].classList.remove('atual'); bl[i].classList.add('atual'); ov._i = i; }
-  if (ROLAR && !usuarioRolou) ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.85;
-}, 25);
-if (LEITURA === 'auto') { let t = 0; const tentar = () => { if (leitura || ++t > 12) return; abrirLeitura(); if (!leitura) setTimeout(tentar, 300); }; setTimeout(tentar, 400); }
-
-// Rolagem automática: a tela acompanha a leitura, do começo ao fim da resposta.
-let usuarioRolou = false;
-function localizar() {
-  try {
-    let msg = fe && fe.closest('[data-testid="stChatMessage"]');
-    if (!msg) { const l = window.parent.document.querySelectorAll('[data-testid="stChatMessage"]'); msg = l[l.length - 1]; }
-    if (!msg) return null;
-    for (let p = msg.parentElement; p; p = p.parentElement) {
-      const o = window.parent.getComputedStyle(p).overflowY;
-      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return {msg: msg, cont: p};
-    }
-  } catch (e) {}
-  return null;
-}
-function progresso() {
-  const total = PESOS.reduce((a, b) => a + b, 0) || 1;
-  let feito = 0;
-  for (let k = 0; k < idx; k++) feito += PESOS[k] || 0;
-  const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-  return Math.min(1, (feito + (PESOS[idx] || 0) * (dur ? Math.min(1, audio.currentTime / dur) : 0)) / total);
-}
-if (ROLAR) {
-  try { for (const ev of ['wheel', 'touchstart']) window.parent.document.addEventListener(ev, () => { usuarioRolou = true; }, {passive: true}); } catch (e) {}
-  setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto junto
-  if (!leitura) return;
-  const ov = window.parent.document.getElementById('jarvis-leitura');
-  if (!ov) { leitura = false; posicionar(); return; }
-  const parado = usuarioRolou && ROLAR;
-  const rotulo = ov.querySelector('#jv-estado'), seguir = ov.querySelector('#jv-seguir');
-  if (seguir) seguir.style.display = parado ? '' : 'none';
-  if (rotulo) rotulo.textContent = audio.paused ? '' : (parado ? 'Você rolou: acompanhamento pausado' : 'Acompanhando a leitura');
-  if (audio.paused && !esperando) return;
 
   if (!ov._bl) {
     let raiz = ov.querySelector('.pag');
@@ -1778,6 +1718,40 @@ if (ROLAR) {
     ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.85;
   }
 }, 25);
+if (LEITURA === 'auto') { let t = 0; const tentar = () => { if (leitura || ++t > 12) return; abrirLeitura(); if (!leitura) setTimeout(tentar, 300); }; setTimeout(tentar, 400); }
+
+// Rolagem automática: a tela acompanha a leitura, do começo ao fim da resposta.
+let usuarioRolou = false;
+function localizar() {
+  try {
+    let msg = fe && fe.closest('[data-testid="stChatMessage"]');
+    if (!msg) { const l = window.parent.document.querySelectorAll('[data-testid="stChatMessage"]'); msg = l[l.length - 1]; }
+    if (!msg) return null;
+    for (let p = msg.parentElement; p; p = p.parentElement) {
+      const o = window.parent.getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return {msg: msg, cont: p};
+    }
+  } catch (e) {}
+  return null;
+}
+function progresso() {
+  const total = PESOS.reduce((a, b) => a + b, 0) || 1;
+  let feito = 0;
+  for (let k = 0; k < idx; k++) feito += PESOS[k] || 0;
+  const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
+  return Math.min(1, (feito + (PESOS[idx] || 0) * (dur ? Math.min(1, audio.currentTime / dur) : 0)) / total);
+}
+if (ROLAR) {
+  try { for (const ev of ['wheel', 'touchstart']) window.parent.document.addEventListener(ev, () => { usuarioRolou = true; }, {passive: true}); } catch (e) {}
+  setInterval(() => {
+    if (leitura || usuarioRolou || audio.paused) return;  // se você rolar a tela, ela deixa de rolar sozinha
+    const a = localizar();
+    if (!a) return;
+    const r = a.msg.getBoundingClientRect(), c = a.cont.getBoundingClientRect();
+    const alvo = (r.top - c.top + a.cont.scrollTop) + progresso() * r.height - a.cont.clientHeight * 0.4;
+    a.cont.scrollTop += (alvo - a.cont.scrollTop) * 0.25;
+  }, 50);
+}
 
 // Senoide branca: a amplitude acompanha o volume da voz; a fase vai deslizando.
 function senoide(x0, y0, w, h, nivel) {
