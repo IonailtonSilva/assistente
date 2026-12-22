@@ -35,6 +35,8 @@ import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+_MARCOS_TTS = {}
+
 try:  # banco de dados do histórico (SQLite local ou Postgres externo)
     from sqlalchemy import create_engine, text as sql_text
 except ImportError:  # sem SQLAlchemy, o histórico continua em arquivos .json
