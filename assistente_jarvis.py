@@ -1774,56 +1774,69 @@ def _html(codigo, altura=0):
 
 
 def botoes_rolagem_rapida():
-  """Adiciona controles fixos de rolagem perto da caixa de pergunta."""
-  codigo = """<!doctype html><html><body><script>
-    try {
-      const doc = window.parent.document;
-      const old = doc.getElementById('jarvis-quick-scroll');
-      if (old) old.remove();
-      const box = doc.createElement('div');
-      box.id = 'jarvis-quick-scroll';
-      box.style.cssText = 'position:fixed;right:18px;bottom:7.5rem;z-index:2147483500;display:flex;gap:6px;';
-      const oldStyle = doc.getElementById('jarvis-quick-scroll-style');
-      if (oldStyle) oldStyle.remove();
-      const style = doc.createElement('style');
-      style.id = 'jarvis-quick-scroll-style';
-      style.textContent = `
-        @media (max-width: 600px) {
-          #jarvis-quick-scroll { right: 8px !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 8.5rem) !important; gap: 4px !important; }
-          #jarvis-quick-scroll button { box-sizing: border-box; width: 40px; height: 40px; padding: 0 !important; font-size: 0 !important; }
-          #jarvis-quick-scroll button[data-edge="top"]::after { content: "\\2191"; font-size: 20px; }
-          #jarvis-quick-scroll button[data-edge="bottom"]::after { content: "\\2193"; font-size: 20px; }
-        }
-      `;
-      doc.head.appendChild(style);
-      const handler = new doc.defaultView.Function('event', `
-        const edge = event.currentTarget.dataset.edge;
-        const selectors = '[data-testid="stMain"], [data-testid="stAppViewContainer"], main, body, html';
-        const els = [...document.querySelectorAll(selectors)];
-        for (const el of els) {
-          const max = Math.max(0, el.scrollHeight - el.clientHeight);
-          if (max > 0) {
-            const top = edge === 'top' ? 0 : max;
-            el.scrollTo({top: top, behavior: 'smooth'});
-            el.scrollTop = top;
+  """Adiciona controles fixos de rolagem direto no DOM da página."""
+  st.markdown(
+      """
+        <div id="fim"></div>
+        <style>
+          html, body, [data-testid="stMain"], [data-testid="stAppViewContainer"] {
+            scroll-behavior: smooth;
           }
-        }
-        if (edge === 'top') window.scrollTo({top: 0, behavior: 'smooth'});
-        else window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
-      `);
-      for (const [label, edge, title] of [['\u2191 Subir r\u00e1pido', 'top', 'Ir ao inicio da conversa'], ['\u2193 Descer r\u00e1pido', 'bottom', 'Ir ao fim da conversa']]) {
-        const button = doc.createElement('button');
-        button.type = 'button'; button.textContent = label; button.title = title;
-        button.dataset.edge = edge;
-        button.setAttribute('aria-label', title);
-        button.style.cssText = 'border:1px solid #64748b;border-radius:8px;padding:7px 10px;background:#111827;color:white;box-shadow:0 2px 8px #0004;cursor:pointer;';
-        button.addEventListener('click', handler);
-        box.appendChild(button);
-      }
-      doc.body.appendChild(box);
-    } catch (e) {}
-    </script></body></html>"""
-  _html(codigo, altura=0)
+          #jarvis-quick-scroll {
+            position: fixed;
+            right: 18px;
+            bottom: 6.5rem;
+            z-index: 999999;
+            display: flex;
+            gap: 6px;
+          }
+          #jarvis-quick-scroll a {
+            border: 1px solid #64748b;
+            border-radius: 8px;
+            padding: 7px 10px;
+            background: #111827;
+            color: #ffffff !important;
+            text-decoration: none !important;
+            font-size: 13px;
+            font-family: system-ui, sans-serif;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+          }
+          #jarvis-quick-scroll a:hover {
+            background: #1f2937;
+            border-color: #94a3b8;
+          }
+          @media (max-width: 600px) {
+            #jarvis-quick-scroll {
+              right: 8px;
+              bottom: calc(env(safe-area-inset-bottom, 0px) + 7.5rem);
+              gap: 4px;
+            }
+            #jarvis-quick-scroll a {
+              width: 40px;
+              height: 40px;
+              padding: 0;
+              font-size: 0;
+            }
+            #jarvis-quick-scroll a[href="#topo"]::after {
+              content: "↑";
+              font-size: 20px;
+            }
+            #jarvis-quick-scroll a[href="#fim"]::after {
+              content: "↓";
+              font-size: 20px;
+            }
+          }
+        </style>
+        <div id="jarvis-quick-scroll">
+          <a href="#topo" title="Ir ao início da conversa">↑ Subir rápido</a>
+          <a href="#fim" title="Ir ao fim da conversa">↓ Descer rápido</a>
+        </div>
+        """,
+      unsafe_allow_html=True,
+  )
 
 
 def tocar_com_grafico(
@@ -3592,6 +3605,7 @@ if SENHA_APP and not st.session_state.get("autenticado"):
     st.stop()
 
 slot_titulo = st.empty()
+st.markdown('<div id="topo"></div>', unsafe_allow_html=True)
 nome = carregar_nome()
 
 for chave, padrao in (
