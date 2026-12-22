@@ -1646,8 +1646,8 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   } else pos = progresso() * bl.length;
   const i = Math.max(0, Math.min(bl.length - 1, Math.floor(pos))), frac = Math.max(0, Math.min(1, pos - i));
   if (ov._i !== i) { if (ov._i >= 0) bl[ov._i].classList.remove('atual'); bl[i].classList.add('atual'); ov._i = i; }
-  if (ROLAR && !usuarioRolou) ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.2;
-}, 80);
+  if (ROLAR && !usuarioRolou) ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.45;
+}, 40);
 if (LEITURA === 'auto') { let t = 0; const tentar = () => { if (leitura || ++t > 12) return; abrirLeitura(); if (!leitura) setTimeout(tentar, 300); }; setTimeout(tentar, 400); }
 
 // Rolagem automática: a tela acompanha a leitura, do começo ao fim da resposta.
