@@ -1769,30 +1769,27 @@ iniciar();
 
 
 def _html(codigo, altura=0):
-    """Mostra HTML/JS numa moldura da pagina."""
-    if hasattr(st, "iframe"):
-        st.iframe(codigo, height=max(1, altura))
-    else:
-        components.html(codigo, height=altura)
+  """Mostra HTML/JS numa moldura da pagina."""
+  components.html(codigo, height=altura)
 
 
 def botoes_rolagem_rapida():
-    """Adiciona controles fixos de rolagem perto da caixa de pergunta."""
-    codigo = """<!doctype html><html><body><script>
+  """Adiciona controles fixos de rolagem perto da caixa de pergunta."""
+  codigo = """<!doctype html><html><body><script>
     try {
       const doc = window.parent.document;
       const old = doc.getElementById('jarvis-quick-scroll');
       if (old) old.remove();
       const box = doc.createElement('div');
       box.id = 'jarvis-quick-scroll';
-      box.style.cssText = 'position:fixed;right:18px;bottom:5.2rem;z-index:99999;display:flex;gap:6px;';
+      box.style.cssText = 'position:fixed;right:18px;bottom:7.5rem;z-index:2147483500;display:flex;gap:6px;';
       const oldStyle = doc.getElementById('jarvis-quick-scroll-style');
       if (oldStyle) oldStyle.remove();
       const style = doc.createElement('style');
       style.id = 'jarvis-quick-scroll-style';
       style.textContent = `
         @media (max-width: 600px) {
-          #jarvis-quick-scroll { right: 8px !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 6.4rem) !important; gap: 4px !important; }
+          #jarvis-quick-scroll { right: 8px !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 8.5rem) !important; gap: 4px !important; }
           #jarvis-quick-scroll button { box-sizing: border-box; width: 40px; height: 40px; padding: 0 !important; font-size: 0 !important; }
           #jarvis-quick-scroll button[data-edge="top"]::after { content: "\\2191"; font-size: 20px; }
           #jarvis-quick-scroll button[data-edge="bottom"]::after { content: "\\2193"; font-size: 20px; }
@@ -1826,7 +1823,7 @@ def botoes_rolagem_rapida():
       doc.body.appendChild(box);
     } catch (e) {}
     </script></body></html>"""
-    _html(codigo, altura=1)
+  _html(codigo, altura=0)
 
 
 def tocar_com_grafico(
