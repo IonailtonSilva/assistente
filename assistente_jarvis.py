@@ -1670,16 +1670,25 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   if (audio.paused && !esperando) return;
   if (!ov._bl) {
     let raiz = ov.querySelector('.pag');
-    while (raiz.children.length === 1 && raiz.children[0].tagName === 'DIV' && !/katex|math/.test(raiz.children[0].className)) raiz = raiz.children[0];  // pula "embrulhos" do Streamlit
-    ov._bl = [...raiz.children]; ov._i = -1;
+    while (raiz.children.length === 1 && raiz.children[0].tagName === 'DIV' && !/katex|math/.test(raiz.children[0].className)) raiz = raiz.children[0];
+    const lista = [];
+    for (const el of raiz.children) {
+      if ((el.tagName === 'UL' || el.tagName === 'OL') && el.children.length) {
+        for (const li of el.children) lista.push(li);
+      } else {
+        lista.push(el);
+      }
+    }
+    ov._bl = lista; ov._i = -1;
   }
   const bl = ov._bl;
   if (!bl.length) return;
   let pos;
-  if (MAPA.length) {  // posição exata: cada parte da narração sabe de qual parágrafo ela é
+  if (MAPA.length) {
     const m = MAPA[Math.min(idx, MAPA.length - 1)];
     const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-    pos = (m[0] + m[1] + (m[2] - m[1]) * (dur ? Math.min(1, audio.currentTime / dur) : 0)) * (bl.length / Math.max(1, NBLOCOS));
+    const tAtual = Math.min(dur, audio.currentTime + 0.15);
+    pos = (m[0] + m[1] + (m[2] - m[1]) * (dur ? Math.min(1, tAtual / dur) : 0)) * (bl.length / Math.max(1, NBLOCOS));
   } else pos = progresso() * bl.length;
   const i = Math.max(0, Math.min(bl.length - 1, Math.floor(pos))), frac = Math.max(0, Math.min(1, pos - i));
   if (ov._i !== i) { if (ov._i >= 0) bl[ov._i].classList.remove('atual'); bl[i].classList.add('atual'); ov._i = i; }
@@ -2072,72 +2081,71 @@ def sintetizar_varias(partes, voz, velocidade):
 
 
 def dividir_blocos(texto):
-    """Divide a resposta em blocos como o Markdown faz (parágrafos, listas, títulos e equações em bloco)."""
-    blocos, atual, em_math, em_lista = [], [], False, False
+  """Divide a resposta em blocos alinhados aos elementos visuais (cada parágrafo, título, equação ou item de lista)."""
+  blocos, atual, em_math = [], [], False
 
-    def fechar():
-        if atual:
-            blocos.append("\n".join(atual))
-            atual.clear()
+  def fechar():
+    if atual:
+      blocos.append("\n".join(atual))
+      atual.clear()
 
-    for linha in texto.split("\n"):
-        s = linha.strip()
-        if em_math:
-            atual.append(linha)
-            if s.endswith("$$"):
-                em_math = False
-                fechar()
-            continue
-        if s.startswith("$$"):
-            fechar()
-            em_lista = False
-            atual.append(linha)
-            if len(s) > 2 and s.endswith("$$"):
-                fechar()
-            else:
-                em_math = True
-            continue
-        if not s:
-            fechar()
-            em_lista = False
-            continue
-        if re.match(r"#{1,6}\s", s):
-            fechar()
-            atual.append(linha)
-            fechar()
-            em_lista = False
-            continue
-        eh_item = bool(re.match(r"([-*+]|\d+[.)])\s", s))
-        if eh_item and not em_lista:
-            fechar()
-            em_lista = True
-        elif not eh_item and em_lista and not linha.startswith((" ", "\t")):
-            fechar()
-            em_lista = False
-        atual.append(linha)
-    fechar()
-    return blocos
+  for linha in texto.split("\n"):
+    s = linha.strip()
+    if em_math:
+      atual.append(linha)
+      if s.endswith("$$"):
+        em_math = False
+        fechar()
+      continue
+    if s.startswith("$$"):
+      fechar()
+      atual.append(linha)
+      if len(s) > 2 and s.endswith("$$"):
+        fechar()
+      else:
+        em_math = True
+      continue
+    if not s:
+      fechar()
+      continue
+    if re.match(r"#{1,6}\s", s):
+      fechar()
+      atual.append(linha)
+      fechar()
+      continue
+    # Cada item de lista vira um bloco individual para sincronizar 1-para-1 com os <li> do HTML
+    if re.match(r"([-*+]|\d+[.)])\s", s):
+      fechar()
+      atual.append(linha)
+      continue
+    atual.append(linha)
+  fechar()
+  return blocos
 
 
-def partes_com_mapa(texto, limite=12000):
-    """Partes de leitura que respeitam os blocos do texto. Cada parte sabe de qual bloco é e que fatia dele cobre."""
-    blocos = dividir_blocos(texto)
-    partes, mapa, total = [], [], 0
-    for bi, bloco in enumerate(blocos):
-        falado = limpar_simbolos(texto_completo_para_fala(bloco, limite=10**9)).strip()
-        if not falado:
-            continue
-        sub = dividir_em_partes(falado)
-        soma = sum(len(p) for p in sub) or 1
-        acc = 0
-        for p in sub:
-            if total >= limite:
-                return partes, mapa, len(blocos)
-            partes.append(p)
-            mapa.append([bi, round(acc / soma, 4), round((acc + len(p)) / soma, 4)])
-            acc += len(p)
-            total += len(p)
-    return partes, mapa, len(blocos)
+def partes_com_mapa(texto, limite=20000):
+  """Partes de leitura sincronizadas com o tamanho real falado de cada bloco."""
+  blocos = dividir_blocos(texto)
+  partes, mapa, total = [], [], 0
+  for bi, bloco in enumerate(blocos):
+    falado = limpar_simbolos(
+        texto_completo_para_fala(bloco, limite=10**9)
+    ).strip()
+    if not falado:
+      continue
+    sub = dividir_em_partes(falado)
+    # Usa o comprimento APÓS preparar_para_fala para refletir o tempo real de locução
+    pesos_sub = [max(1, len(preparar_para_fala(p))) for p in sub]
+    soma = sum(pesos_sub) or 1
+    acc = 0
+    for p, peso in zip(sub, pesos_sub):
+      if total >= limite:
+        return partes, mapa, len(blocos)
+      partes.append(p)
+      mapa.append([bi, round(acc / soma, 4), round((acc + peso) / soma, 4)])
+      acc += peso
+      total += len(p)
+  return partes, mapa, len(blocos)
 
 
 def enviar_trechos(audios, ini, fim=False):
