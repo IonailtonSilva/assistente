@@ -1255,6 +1255,10 @@ def sintetizar_voz(
 ):
     """Texto -> MP3. Tenta a voz neural (edge-tts); se falhar, cai para o gTTS."""
     limpo = preparar_para_fala(texto, pronuncia)
+    if not limpo.strip():
+        raise ValueError(
+            "O texto da fala ficou vazio ap?s remover marcadores e separadores."
+        )
     if edge_tts is not None:
         try:
             audio = asyncio.run(_edge(limpo, voz, velocidade))
@@ -1745,6 +1749,19 @@ def botoes_rolagem_rapida():
       const box = doc.createElement('div');
       box.id = 'jarvis-quick-scroll';
       box.style.cssText = 'position:fixed;right:18px;bottom:5.2rem;z-index:99999;display:flex;gap:6px;';
+      const oldStyle = doc.getElementById('jarvis-quick-scroll-style');
+      if (oldStyle) oldStyle.remove();
+      const style = doc.createElement('style');
+      style.id = 'jarvis-quick-scroll-style';
+      style.textContent = `
+        @media (max-width: 600px) {
+          #jarvis-quick-scroll { right: 8px !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 6.4rem) !important; gap: 4px !important; }
+          #jarvis-quick-scroll button { box-sizing: border-box; width: 40px; height: 40px; padding: 0 !important; font-size: 0 !important; }
+          #jarvis-quick-scroll button[data-edge="top"]::after { content: "\\2191"; font-size: 20px; }
+          #jarvis-quick-scroll button[data-edge="bottom"]::after { content: "\\2193"; font-size: 20px; }
+        }
+      `;
+      doc.head.appendChild(style);
       const handler = new doc.defaultView.Function('event', `
         const edge = event.currentTarget.dataset.edge;
         const selectors = '[data-testid="stMain"], [data-testid="stAppViewContainer"], main, body, html';
@@ -1764,6 +1781,7 @@ def botoes_rolagem_rapida():
         const button = doc.createElement('button');
         button.type = 'button'; button.textContent = label; button.title = title;
         button.dataset.edge = edge;
+        button.setAttribute('aria-label', title);
         button.style.cssText = 'border:1px solid #64748b;border-radius:8px;padding:7px 10px;background:#111827;color:white;box-shadow:0 2px 8px #0004;cursor:pointer;';
         button.addEventListener('click', handler);
         box.appendChild(button);
@@ -2059,7 +2077,9 @@ def partes_com_mapa(texto, limite=12000):
     blocos = dividir_blocos(texto)
     partes, mapa, total = [], [], 0
     for bi, bloco in enumerate(blocos):
-        falado = texto_completo_para_fala(bloco, limite=10**9)
+        falado = limpar_simbolos(texto_completo_para_fala(bloco, limite=10**9)).strip()
+        if not falado:
+            continue
         sub = dividir_em_partes(falado)
         soma = sum(len(p) for p in sub) or 1
         acc = 0
