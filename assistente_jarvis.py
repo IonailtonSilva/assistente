@@ -703,7 +703,18 @@ def transcrever(audio_bytes):
 
 VOZES = {
     "Francisca (feminina)": "pt-BR-FranciscaNeural",
+    "Brenda (feminina)": "pt-BR-BrendaNeural",
+    "Elza (feminina)": "pt-BR-ElzaNeural",
+    "Giovanna (feminina)": "pt-BR-GiovannaNeural",
+    "Leila (feminina)": "pt-BR-LeilaNeural",
+    "Manuela (feminina)": "pt-BR-ManuelaNeural",
+    "Yara (feminina)": "pt-BR-YaraNeural",
     "Antonio (masculina)": "pt-BR-AntonioNeural",
+    "Donato (masculina)": "pt-BR-DonatoNeural",
+    "Fabio (masculina)": "pt-BR-FabioNeural",
+    "Humberto (masculina)": "pt-BR-HumbertoNeural",
+    "Julio (masculina)": "pt-BR-JulioNeural",
+    "Valerio (masculina)": "pt-BR-ValerioNeural",
     "Jenny (English US)": "en-US-JennyNeural",
     "Guy (English US)": "en-US-GuyNeural",
 }
@@ -1266,22 +1277,31 @@ def _html(codigo, altura=0):
 
 
 def botoes_rolagem_rapida():
-    """Controles para subir ao inicio ou descer ao fim da conversa."""
-    codigo = """<!doctype html><html><body style="margin:0;font-family:Arial,sans-serif">
-    <div style="display:flex;gap:6px">
-      <button onclick="rolar('top')" title="Subir rapidamente">? Subir</button>
-      <button onclick="rolar('bottom')" title="Descer rapidamente">? Descer</button>
-    </div>
-    <script>
-    function rolar(direcao) {
-      try {
-        const doc = window.parent.document;
-        const alvo = doc.querySelector('[data-testid="stMain"]') || doc.scrollingElement;
-        alvo.scrollTo({top: direcao === 'top' ? 0 : alvo.scrollHeight, behavior: 'smooth'});
-      } catch (e) {}
-    }
+    """Adiciona controles fixos de rolagem perto da caixa de pergunta."""
+    codigo = """<!doctype html><html><body><script>
+    try {
+      const doc = window.parent.document;
+      if (!doc.getElementById('jarvis-quick-scroll')) {
+        const box = doc.createElement('div');
+        box.id = 'jarvis-quick-scroll';
+        box.style.cssText = 'position:fixed;right:18px;bottom:5.2rem;z-index:99999;display:flex;gap:6px;';
+        function scrollToEdge(edge) {
+          const main = doc.querySelector('[data-testid="stMain"]');
+          const target = main && main.scrollHeight > main.clientHeight ? main : doc.scrollingElement;
+          target.scrollTo({top: edge === 'top' ? 0 : target.scrollHeight, behavior: 'smooth'});
+        }
+        for (const [label, edge, title] of [['? Subir r?pido', 'top', 'Ir ao in?cio da conversa'], ['? Descer r?pido', 'bottom', 'Ir ao fim da conversa']]) {
+          const button = doc.createElement('button');
+          button.type = 'button'; button.textContent = label; button.title = title;
+          button.style.cssText = 'border:1px solid #64748b;border-radius:8px;padding:7px 10px;background:#111827;color:white;box-shadow:0 2px 8px #0004;cursor:pointer;';
+          button.addEventListener('click', () => scrollToEdge(edge));
+          box.appendChild(button);
+        }
+        doc.body.appendChild(box);
+      }
+    } catch (e) {}
     </script></body></html>"""
-    _html(codigo, altura=34)
+    _html(codigo, altura=1)
 
 
 def tocar_com_grafico(audio_mp3, tela_cheia=False, visivel=True, pesos=None, completo=True, rolar=False, leitura="nao", mapa=None, nblocos=1, justificar=True):
@@ -2655,7 +2675,6 @@ for i, (papel, texto) in enumerate(st.session_state.chat):
     with st.chat_message(papel):
         st.write(texto)
         if papel == "assistant":
-            botoes_rolagem_rapida()
             b1, b2, b3, _ = st.columns([1, 1, 1, 7])
             if voz_ligada and b1.button("🔊", key=f"ouvir_{i}", help="Ouvir esta resposta"):
                 tocar_texto(texto)
@@ -2668,6 +2687,8 @@ for i, (papel, texto) in enumerate(st.session_state.chat):
             if st.session_state.get("fb_aberto") == i:
                 st.text_input("O que estava errado? (opcional)", key=f"fb_txt_{i}")
                 st.button("Enviar comentário", key=f"fb_env_{i}", on_click=_cb_comentario, args=(i,))
+
+botoes_rolagem_rapida()
 
 try:  # campo nativo com anexos e gravação de áudio no Streamlit recente
     valor_chat = st.chat_input(
@@ -2792,7 +2813,6 @@ if pergunta:
         sinalizar_retomar()
         st.stop()
     st.chat_message("assistant").write(texto)
-    botoes_rolagem_rapida()
     st.session_state.chat += [("user", pergunta), ("assistant", texto)]
     salvar_conversa()
     st.session_state.ultima_resposta = time.time()
