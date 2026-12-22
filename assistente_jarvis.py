@@ -279,6 +279,8 @@ def montar_sistema():
   exigem conferência com as normas aplicáveis (ex.: ABNT NBR 8800 para estruturas de aço).
 - Use as ferramentas também para data e hora, clima, calculadora e conversão de unidades (nunca invente o clima nem a hora). Se o usuário cumprimentar, responda com a saudação adequada ao período do dia.
 - Evite hifens e travessões como marcadores ou separadores; prefira listas numeradas ou frases completas.
+- Use natural, correct punctuation in every language. End complete thoughts with periods, use commas for short pauses, and avoid repeated hyphens, decorative separators, and long run-on sentences because replies are also spoken aloud.
+- When introducing a Greek symbol, state its physical meaning and Greek letter name on first use. For example, identify rho as the symbol for mass density. Read Greek symbols by their names in formulas.
 - If the user writes or speaks in English, answer entirely in natural, idiomatic English. Do not translate Portuguese sentence structure word for word, and avoid stiff or overly formal phrasing. Use common collocations, natural articles and prepositions, and clear concise sentences. Keep headings, examples, technical explanations, and the FALA line in English too. Do not add a Portuguese translation unless asked. When the user explicitly practices English, gently show a more natural correction and a brief explanation while continuing the conversation; otherwise, do not turn the answer into a language lesson.
 - Ao final de TODA resposta, escreva uma última linha começando exatamente com "FALA:" seguida
   de um resumo para ser lido em voz alta: 1 a 3 frases curtas, naturais e no mesmo tom da conversa, sem fórmulas, símbolos,
@@ -800,8 +802,8 @@ TOOLS = [
             "diametro_mm": _num("diâmetro interno, mm"),
             "comprimento_m": _num("comprimento, m"),
             "rugosidade_mm": _num("padrão 0,046 (aço comercial)"),
-            "rho": _num("kg/m³, padrão 998"),
-            "mu": _num("Pa·s, padrão 0,001"),
+            "rho": " rho ",
+            "mu": " mu ",
             "k_singulares": _num("soma dos K de singularidades"),
         },
         ["vazao_m3h", "diametro_mm", "comprimento_m"],
@@ -812,7 +814,7 @@ TOOLS = [
         {
             "vazao_m3h": _num("m³/h"),
             "altura_m": _num("altura manométrica, m"),
-            "rho": _num("kg/m³"),
+            "rho": " rho ",
             "eficiencia": _num("0 a 1, padrão 0,70"),
         },
         ["vazao_m3h", "altura_m"],
@@ -825,7 +827,7 @@ TOOLS = [
             "altura_estatica_m": _num("positiva se o líquido está acima da bomba"),
             "perda_succao_m": _num("perdas na sucção, m"),
             "p_reservatorio_kPa": _num("padrão 101,325"),
-            "rho": _num("kg/m³"),
+            "rho": " rho ",
         },
         ["p_vapor_kPa", "altura_estatica_m", "perda_succao_m"],
     ),
@@ -1138,6 +1140,41 @@ GLOSSARIO = {
 }
 
 
+NOMES_GREGOS = {
+    chr(0x03B1): "alfa",
+    chr(0x03B2): "beta",
+    chr(0x03B3): "gama",
+    chr(0x03B4): "delta",
+    chr(0x03B5): "epsilon",
+    chr(0x03B6): "zeta",
+    chr(0x03B7): "eta",
+    chr(0x03B8): "teta",
+    chr(0x03B9): "iota",
+    chr(0x03BA): "kappa",
+    chr(0x03BB): "lambda",
+    chr(0x03BC): "mi",
+    chr(0x03BD): "ni",
+    chr(0x03BE): "ksi",
+    chr(0x03BF): "omicron",
+    chr(0x03C0): "pi",
+    chr(0x03C1): "rho",
+    chr(0x03C2): "sigma",
+    chr(0x03C3): "sigma",
+    chr(0x03C4): "tau",
+    chr(0x03C5): "ipsilon",
+    chr(0x03C6): "fi",
+    chr(0x03C7): "qui",
+    chr(0x03C8): "psi",
+    chr(0x03C9): "omega",
+    chr(0x0394): "delta",
+    chr(0x0393): "gama",
+    chr(0x03A9): "omega",
+}
+NOMES_GREGOS.update(
+    {simbolo.upper(): nome for simbolo, nome in tuple(NOMES_GREGOS.items())}
+)
+
+
 def expandir_simbolos(t):
     """Troca símbolos e siglas abreviados pelo termo por extenso (ex.: Th_sai -> temperatura quente de saída)."""
     t = re.sub(
@@ -1166,8 +1203,8 @@ def expandir_simbolos(t):
     )
     for sigla, extenso in GLOSSARIO.items():
         t = re.sub(rf"\b{sigla}\b", extenso, t)
-    t = t.replace("ρ", " massa específica ").replace("η", " rendimento ")
-    t = re.sub(r"μ(?![A-Za-z])", " viscosidade dinâmica ", t)
+    for simbolo, nome_grego in NOMES_GREGOS.items():
+        t = t.replace(simbolo, f" {nome_grego} ")
     return re.sub(
         r"\btemperatura\s+temperatura\b", "temperatura", t
     )  # evita "a temperatura temperatura..."
@@ -1646,8 +1683,8 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   } else pos = progresso() * bl.length;
   const i = Math.max(0, Math.min(bl.length - 1, Math.floor(pos))), frac = Math.max(0, Math.min(1, pos - i));
   if (ov._i !== i) { if (ov._i >= 0) bl[ov._i].classList.remove('atual'); bl[i].classList.add('atual'); ov._i = i; }
-  if (ROLAR && !usuarioRolou) ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.45;
-}, 40);
+  if (ROLAR && !usuarioRolou) ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.85;
+}, 25);
 if (LEITURA === 'auto') { let t = 0; const tentar = () => { if (leitura || ++t > 12) return; abrirLeitura(); if (!leitura) setTimeout(tentar, 300); }; setTimeout(tentar, 400); }
 
 // Rolagem automática: a tela acompanha a leitura, do começo ao fim da resposta.
@@ -1843,9 +1880,9 @@ LATEX_PALAVRAS = {
     "ln": " logaritmo natural de ",
     "log": " logaritmo de ",
     "pi": " pi ",
-    "eta": " rendimento ",
-    "rho": " massa específica ",
-    "mu": " viscosidade dinâmica ",
+    "eta": " eta ",
+    "rho": " rho ",
+    "mu": " mu ",
     "sigma": " sigma ",
     "theta": " teta ",
     "alpha": " alfa ",
@@ -3987,16 +4024,19 @@ def controlar_imagem_resposta(pergunta, resposta, identificador):
         :20
     ]
     imagens = st.session_state.imagens_geradas
-    if st.button("??? Gerar ilustra??o", key=f"imagem_{identificador}_{assinatura}"):
-        with st.spinner("Gerando uma ilustra??o com o Gemini..."):
+    if st.button(
+        "\U0001f5bc\ufe0f Gerar ilustra\u00e7\u00e3o",
+        key=f"imagem_{identificador}_{assinatura}",
+    ):
+        with st.spinner("Gerando uma ilustra\u00e7\u00e3o com o Gemini..."):
             try:
                 imagens[assinatura] = gerar_imagem_resposta(pergunta, resposta)
             except Exception as e:
-                st.error(f"N?o consegui gerar a imagem: {str(e)[:700]}")
+                st.error(f"N\u00e3o consegui gerar a imagem: {str(e)[:700]}")
     if assinatura in imagens:
         st.image(
             imagens[assinatura],
-            caption="Ilustra??o conceitual gerada por IA; confira detalhes t?cnicos no texto.",
+            caption="Ilustra\u00e7\u00e3o conceitual gerada por IA; confira detalhes t\u00e9cnicos no texto.",
             use_container_width=True,
         )
 
