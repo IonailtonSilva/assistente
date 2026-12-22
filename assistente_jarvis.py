@@ -1446,6 +1446,7 @@ const TRECHOS = __TRECHOS__;  // áudio em partes, tocadas em sequência
 let idx = 0;
 const PESOS = __PESOS__;  // tamanho (em caracteres) de cada parte, para estimar o progresso da leitura
 let completo = __COMPLETO__, esperando = false;
+const FILA_TRECHOS = new Map();
 const ROLAR = __ROLAR__;
 audio.src = 'data:audio/mpeg;base64,' + TRECHOS[0];
 const VISIVEL = __VISIVEL__;
@@ -1545,15 +1546,20 @@ audio.addEventListener('ended', () => {
   if (!completo) { esperando = true; return; }  // as próximas partes ainda estão sendo geradas
   finalizar();
 });
-window.addEventListener('message', (e) => {  // partes novas chegando enquanto a leitura já está tocando
+window.addEventListener('message', (e) => {
   const d = e.data || {};
-  if (d.jarvis !== 'trechos' || d.ini !== TRECHOS.length) return;
-  (d.itens || []).forEach((b) => TRECHOS.push(b));
-  if (d.marcos) MARCOS.push(...d.marcos);
-  if (d.fim) completo = true;
-  if (esperando) {
-    if (idx + 1 < TRECHOS.length) { esperando = false; tocarTrecho(idx + 1); }
-    else if (completo) { esperando = false; finalizar(); }
+  if (d.jarvis !== 'trechos' || !Number.isInteger(d.ini) || d.ini < TRECHOS.length) return;
+  FILA_TRECHOS.set(d.ini, d);
+  while (FILA_TRECHOS.has(TRECHOS.length)) {
+    const lote = FILA_TRECHOS.get(TRECHOS.length);
+    FILA_TRECHOS.delete(TRECHOS.length);
+    (lote.itens || []).forEach((b) => TRECHOS.push(b));
+    if (lote.marcos) MARCOS.push(...lote.marcos);
+    if (lote.fim) completo = true;
+    if (esperando) {
+      if (idx + 1 < TRECHOS.length) { esperando = false; tocarTrecho(idx + 1); }
+      else if (completo) { esperando = false; finalizar(); }
+    }
   }
 });
 
