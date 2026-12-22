@@ -1739,7 +1739,9 @@ function progresso() {
   let feito = 0;
   for (let k = 0; k < idx; k++) feito += PESOS[k] || 0;
   const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-  return Math.min(1, (feito + (PESOS[idx] || 0) * (dur ? Math.min(1, audio.currentTime / dur) : 0)) / total);
+  // + 0.45s compensa a latência do áudio e a transição de 0.25s do destaque amarelo
+  const tAtual = dur ? Math.min(dur, (audio.currentTime || 0) + 0.45) : 0;
+  return Math.min(1, (feito + (PESOS[idx] || 0) * (dur ? tAtual / dur : 0)) / total);
 }
 if (ROLAR) {
   try { for (const ev of ['wheel', 'touchstart']) window.parent.document.addEventListener(ev, () => { usuarioRolou = true; }, {passive: true}); } catch (e) {}
@@ -2204,7 +2206,7 @@ def tocar_texto(texto):
             primeiros,
             grafico_cheio,
             visivel=mostrar_grafico,
-            pesos=[max(1, len(p)) for p in partes],
+            pesos=[max(1, len(preparar_para_fala(p))) for p in partes],
             completo=len(partes) <= 2,
             rolar=cfg["rolar"],
             leitura="auto" if cfg["modo_leitura"] else "botao",
