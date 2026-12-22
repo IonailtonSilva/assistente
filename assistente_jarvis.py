@@ -1701,17 +1701,20 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   const bl = ov._bl;
   if (!bl.length) return;
 
-  // Progresso global da narração (0.0 a 1.0)
-  const prog = progresso();
-  const alvoChar = prog * ov._totalChars;
-
-  // Encontra exatamente o bloco correspondente ao caractere atual da fala
-  let i = ov._pesos.findIndex((p) => alvoChar <= p);
-  if (i === -1) i = bl.length - 1;
-
-  const iniChar = i > 0 ? ov._pesos[i - 1] : 0;
-  const fimChar = ov._pesos[i];
-  const frac = Math.max(0, Math.min(1, (alvoChar - iniChar) / Math.max(1, fimChar - iniChar)));
+  // O mapa liga cada trecho de áudio ao bloco exato da resposta visível.
+  const ref = MAPA[idx];
+  let i, frac;
+  if (ref && bl[ref[0]]) {
+    i = ref[0];
+    frac = Math.max(0, Math.min(1, ref[1] + (ref[2] - ref[1]) * fracaoTrecho()));
+  } else {
+    const alvoChar = progresso() * ov._totalChars;
+    i = ov._pesos.findIndex((p) => alvoChar <= p);
+    if (i === -1) i = bl.length - 1;
+    const iniChar = i > 0 ? ov._pesos[i - 1] : 0;
+    const fimChar = ov._pesos[i];
+    frac = Math.max(0, Math.min(1, (alvoChar - iniChar) / Math.max(1, fimChar - iniChar)));
+  }
 
   if (ov._i !== i) {
     if (ov._i >= 0) bl[ov._i].classList.remove('atual');
@@ -1738,32 +1741,31 @@ function localizar() {
   } catch (e) {}
   return null;
 }
+function fracaoTrecho() {
+  const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
+  const tAtual = dur ? Math.min(dur, audio.currentTime || 0) : 0;
+  let fracao = dur ? tAtual / dur : 0;
+  const marcos = MARCOS[idx];
+  if (!Array.isArray(marcos) || !marcos.length || !dur) return fracao;
+  const validos = marcos.filter((m) => Array.isArray(m) && Number.isFinite(Number(m[0])) && String(m[1] || '').trim());
+  const soma = validos.reduce((n, m) => n + Math.max(1, String(m[1]).trim().length), 0);
+  if (!soma) return fracao;
+  let charsLidos = 0;
+  for (let j = 0; j < validos.length; j++) {
+    const inicio = Math.max(0, Number(validos[j][0]));
+    const fim = j + 1 < validos.length ? Math.max(inicio, Number(validos[j + 1][0])) : dur;
+    const peso = Math.max(1, String(validos[j][1]).trim().length);
+    if (tAtual >= fim) charsLidos += peso;
+    else if (tAtual >= inicio) { charsLidos += peso * (fim > inicio ? Math.max(0, Math.min(1, (tAtual - inicio) / (fim - inicio))) : 1); break; }
+    else break;
+  }
+  return Math.max(0, Math.min(1, charsLidos / soma));
+}
 function progresso() {
   const total = PESOS.reduce((a, b) => a + b, 0) || 1;
   let feito = 0;
   for (let k = 0; k < idx; k++) feito += PESOS[k] || 0;
-  const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-  const tAtual = dur ? Math.min(dur, audio.currentTime || 0) : 0;
-  let fracao = dur ? tAtual / dur : 0;
-  // Os marcos WordBoundary acompanham a fala real melhor que uma estimativa linear por caracteres.
-  const marcos = MARCOS[idx];
-  if (Array.isArray(marcos) && marcos.length && dur) {
-    const validos = marcos.filter((m) => Array.isArray(m) && Number.isFinite(Number(m[0])) && String(m[1] || '').trim());
-    const soma = validos.reduce((n, m) => n + Math.max(1, String(m[1]).trim().length), 0);
-    if (soma) {
-      let charsLidos = 0;
-      for (let j = 0; j < validos.length; j++) {
-        const inicio = Math.max(0, Number(validos[j][0]));
-        const fim = j + 1 < validos.length ? Math.max(inicio, Number(validos[j + 1][0])) : dur;
-        const peso = Math.max(1, String(validos[j][1]).trim().length);
-        if (tAtual >= fim) charsLidos += peso;
-        else if (tAtual >= inicio) { charsLidos += peso * (fim > inicio ? Math.max(0, Math.min(1, (tAtual - inicio) / (fim - inicio))) : 1); break; }
-        else break;
-      }
-      fracao = charsLidos / soma;
-    }
-  }
-  return Math.min(1, (feito + (PESOS[idx] || 0) * fracao) / total);
+  return Math.min(1, (feito + (PESOS[idx] || 0) * fracaoTrecho()) / total);
 }
 if (ROLAR) {
   try { for (const ev of ['wheel', 'touchstart']) window.parent.document.addEventListener(ev, () => { usuarioRolou = true; }, {passive: true}); } catch (e) {}
@@ -2121,7 +2123,7 @@ async def _edge_varias(textos, voz, velocidade):
     async for chunk in comunicador.stream():
       if chunk["type"] == "audio":
         audio_bytes.extend(chunk["data"])
-      elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
+      elif chunk["type"] == "WordBoundary":
         marcos.append([round(chunk["offset"] / 10_000_000.0, 3), chunk["text"]])
     return bytes(audio_bytes), marcos
 
