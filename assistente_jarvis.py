@@ -1448,6 +1448,7 @@ const ROLAR = __ROLAR__;
 audio.src = 'data:audio/mpeg;base64,' + TRECHOS[0];
 const VISIVEL = __VISIVEL__;
 const MAPA = __MAPA__;  // para cada parte da narração: [bloco, início, fim] do texto na tela
+const MARCOS = __MARCOS__;
 const NBLOCOS = __NBLOCOS__;
 const JUSTIFICAR = __JUSTIFICAR__;
 const LEITURA = '__LEITURA__';  // 'nao' | 'botao' | 'auto'
@@ -1546,6 +1547,7 @@ window.addEventListener('message', (e) => {  // partes novas chegando enquanto a
   const d = e.data || {};
   if (d.jarvis !== 'trechos' || d.ini !== TRECHOS.length) return;
   (d.itens || []).forEach((b) => TRECHOS.push(b));
+  if (d.marcos) MARCOS.push(...d.marcos);
   if (d.fim) completo = true;
   if (esperando) {
     if (idx + 1 < TRECHOS.length) { esperando = false; tocarTrecho(idx + 1); }
@@ -1885,34 +1887,37 @@ def tocar_com_grafico(
     mapa=None,
     nblocos=1,
     justificar=True,
+    marcos=None,
 ):
-    """Toca o áudio no player da página (com a senoide, se visivel=True)."""
-    pagina = (
-        HTML_VISUALIZADOR.replace(
-            "__TRECHOS__",
-            json.dumps(
-                [
-                    base64.b64encode(b).decode()
-                    for b in (audio_mp3 if isinstance(audio_mp3, list) else [audio_mp3])
-                ]
-            ),
-        )
-        .replace("__CHEIO__", "true" if tela_cheia else "false")
-        .replace("__VISIVEL__", "true" if visivel else "false")
-        .replace(
-            "__PESOS__",
-            json.dumps(
-                pesos or [1] * (len(audio_mp3) if isinstance(audio_mp3, list) else 1)
-            ),
-        )
-        .replace("__COMPLETO__", "true" if completo else "false")
-        .replace("__ROLAR__", "true" if rolar else "false")
-        .replace("__LEITURA__", leitura)
-        .replace("__JUSTIFICAR__", "true" if justificar else "false")
-        .replace("__MAPA__", json.dumps(mapa or []))
-        .replace("__NBLOCOS__", str(nblocos))
-    )
-    _html(pagina)
+  """Toca o áudio no player da página (com a senoide, se visivel=True)."""
+  pagina = (
+      HTML_VISUALIZADOR.replace(
+          "__TRECHOS__",
+          json.dumps([
+              base64.b64encode(b).decode()
+              for b in (
+                  audio_mp3 if isinstance(audio_mp3, list) else [audio_mp3]
+              )
+          ]),
+      )
+      .replace("__CHEIO__", "true" if tela_cheia else "false")
+      .replace("__VISIVEL__", "true" if visivel else "false")
+      .replace(
+          "__PESOS__",
+          json.dumps(
+              pesos
+              or [1] * (len(audio_mp3) if isinstance(audio_mp3, list) else 1)
+          ),
+      )
+      .replace("__COMPLETO__", "true" if completo else "false")
+      .replace("__ROLAR__", "true" if rolar else "false")
+      .replace("__LEITURA__", leitura)
+      .replace("__JUSTIFICAR__", "true" if justificar else "false")
+      .replace("__MAPA__", json.dumps(mapa or []))
+      .replace("__NBLOCOS__", str(nblocos))
+      .replace("__MARCOS__", json.dumps(marcos or []))
+  )
+  _html(pagina)
 
 
 LATEX_PALAVRAS = {
@@ -2082,28 +2087,44 @@ def dividir_em_partes(texto, tam=700):
     return partes + ([atual] if atual else [])
 
 
-async def _edge_varias(partes, voz, velocidade):
-    limite = asyncio.Semaphore(4)  # no máximo 4 trechos ao mesmo tempo
+async def _edge_varias(textos, voz, velocidade):
+  """Gera todos os áudios em paralelo e salva os timestamps de cada palavra."""
 
-    async def uma(p):
-        async with limite:
-            return await _edge(p, voz, velocidade)
+  async def _gerar_um(txt):
+    if not txt.strip():
+      return b"", []
+    comunicador = edge_tts.Communicate(
+        txt, voz, rate=velocidade, boundary="WordBoundary"
+    )
+    audio_bytes = bytearray()
+    marcos = []
+    async for chunk in comunicador.stream():
+      if chunk["type"] == "audio":
+        audio_bytes.extend(chunk["data"])
+      elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
+        marcos.append([round(chunk["offset"] / 10_000_000.0, 3), chunk["text"]])
+    return bytes(audio_bytes), marcos
 
-    return await asyncio.gather(*(uma(p) for p in partes))
+  return await asyncio.gather(*[_gerar_um(t) for t in textos])
 
 
 def sintetizar_varias(partes, voz, velocidade):
-    """Gera o áudio de vários trechos ao mesmo tempo (bem mais rápido que um por vez)."""
-    if edge_tts is not None:
-        try:
-            audios = asyncio.run(
-                _edge_varias([preparar_para_fala(p) for p in partes], voz, velocidade)
-            )
-            if all(audios):
-                return list(audios)
-        except Exception:
-            pass
-    return [sintetizar_voz(p, voz, velocidade) for p in partes]  # plano B: um por vez
+  """Gera o áudio de vários trechos ao mesmo tempo e guarda os marcos de sincronia."""
+  if edge_tts is not None:
+    try:
+      resultados = asyncio.run(
+          _edge_varias([preparar_para_fala(p) for p in partes], voz, velocidade)
+      )
+      audios = []
+      for p, (audio_b, marcos) in zip(partes, resultados):
+        if not audio_b:
+          raise ValueError("Áudio vazio")
+        audios.append(audio_b)
+        _MARCOS_TTS[p] = marcos
+      return audios
+    except Exception:
+      pass
+  return [sintetizar_voz(p, voz, velocidade) for p in partes]  # plano B: um por vez
 
 
 def dividir_blocos(texto):
@@ -2174,54 +2195,55 @@ def partes_com_mapa(texto, limite=20000):
   return partes, mapa, len(blocos)
 
 
-def enviar_trechos(audios, ini, fim=False):
-    """Manda mais partes do áudio ao player que já está tocando (a leitura começa antes de tudo ficar pronto)."""
-    carga = json.dumps(
-        {
-            "jarvis": "trechos",
-            "ini": ini,
-            "fim": fim,
-            "itens": [base64.b64encode(b).decode() for b in audios],
-        }
-    )
-    codigo = (
-        "<script>/* __ID__ */const d=__CARGA__;const p=window.parent;"
-        "const env=()=>{for(let i=0;i<p.frames.length;i++){try{p.frames[i].postMessage(d,'*')}catch(e){}}};"
-        "env();setTimeout(env,800);setTimeout(env,2500);</script>"
-    )
-    _html(codigo.replace("__ID__", uuid.uuid4().hex).replace("__CARGA__", carga))
-
+def enviar_trechos(audios, ini, fim=False, marcos=None):
+  """Envia as partes seguintes do áudio + marcos de tempo para o player que já está tocando."""
+  payload = json.dumps({
+      "jarvis": "trechos",
+      "ini": ini,
+      "itens": [base64.b64encode(b).decode() for b in audios],
+      "marcos": marcos or [],
+      "fim": fim,
+  })
+  _html(f"""<script>
+      for (const f of window.parent.frames) {{
+        try {{ f.postMessage({payload}, '*'); }} catch (e) {{}}
+      }}
+    </script>""")
 
 def tocar_texto(texto):
-    """Lê a resposta inteira. As 2 primeiras partes ficam prontas logo e já começam a tocar; o resto chega depois."""
-    try:
-        partes, mapa, nblocos = partes_com_mapa(texto)
-        if not partes:
-            return
-        voz, vel = VOZES[voz_nome], f"{vel_voz:+d}%"
-        with st.spinner("Preparando a leitura..."):
-            st.session_state.ultimo_falado = " ".join(partes)
-            primeiros = sintetizar_varias(partes[:2], voz, vel)
-        tocar_com_grafico(
-            primeiros,
-            grafico_cheio,
-            visivel=mostrar_grafico,
-            pesos=[max(1, len(preparar_para_fala(p))) for p in partes],
-            completo=len(partes) <= 2,
-            rolar=cfg["rolar"],
-            leitura="auto" if cfg["modo_leitura"] else "botao",
-            mapa=mapa,
-            nblocos=nblocos,
-            justificar=cfg["justificar"],
-        )
-        ESTADO_RUN["tocando"] = True
-        if len(partes) > 2:
-            try:
-                enviar_trechos(sintetizar_varias(partes[2:], voz, vel), 2, True)
-            except Exception:
-                enviar_trechos([], 2, True)  # termina de ler só o que já estava pronto
-    except Exception as e:
-        st.warning(f"Não consegui gerar a voz: {e}")
+  """Lê a resposta inteira. As 2 primeiras partes ficam prontas logo e já começam a tocar; o resto chega depois."""
+  try:
+    partes, mapa, nblocos = partes_com_mapa(texto)
+    if not partes:
+      return
+    voz, vel = VOZES[voz_nome], f"{vel_voz:+d}%"
+    with st.spinner("Preparando a leitura..."):
+      st.session_state.ultimo_falado = " ".join(partes)
+      primeiros = sintetizar_varias(partes[:2], voz, vel)
+      marcos_iniciais = [_MARCOS_TTS.get(p, []) for p in partes[:2]]
+    tocar_com_grafico(
+        primeiros,
+        grafico_cheio,
+        visivel=mostrar_grafico,
+        pesos=[max(1, len(preparar_para_fala(p))) for p in partes],
+        completo=len(partes) <= 2,
+        rolar=cfg["rolar"],
+        leitura="auto" if cfg["modo_leitura"] else "botao",
+        mapa=mapa,
+        nblocos=nblocos,
+        justificar=cfg["justificar"],
+        marcos=marcos_iniciais,
+    )
+    ESTADO_RUN["tocando"] = True
+    if len(partes) > 2:
+      try:
+        restante_audios = sintetizar_varias(partes[2:], voz, vel)
+        restante_marcos = [_MARCOS_TTS.get(p, []) for p in partes[2:]]
+        enviar_trechos(restante_audios, 2, True, restante_marcos)
+      except Exception:
+        enviar_trechos([], 2, True, [])
+  except Exception as e:
+    st.warning(f"Não consegui gerar a voz: {e}")
 
 
 def tocar(fala):
