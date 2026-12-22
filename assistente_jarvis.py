@@ -1743,9 +1743,27 @@ function progresso() {
   let feito = 0;
   for (let k = 0; k < idx; k++) feito += PESOS[k] || 0;
   const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-  // Usa o tempo real do áudio para evitar deslocar artificialmente o destaque.
   const tAtual = dur ? Math.min(dur, audio.currentTime || 0) : 0;
-  return Math.min(1, (feito + (PESOS[idx] || 0) * (dur ? tAtual / dur : 0)) / total);
+  let fracao = dur ? tAtual / dur : 0;
+  // Os marcos WordBoundary acompanham a fala real melhor que uma estimativa linear por caracteres.
+  const marcos = MARCOS[idx];
+  if (Array.isArray(marcos) && marcos.length && dur) {
+    const validos = marcos.filter((m) => Array.isArray(m) && Number.isFinite(Number(m[0])) && String(m[1] || '').trim());
+    const soma = validos.reduce((n, m) => n + Math.max(1, String(m[1]).trim().length), 0);
+    if (soma) {
+      let charsLidos = 0;
+      for (let j = 0; j < validos.length; j++) {
+        const inicio = Math.max(0, Number(validos[j][0]));
+        const fim = j + 1 < validos.length ? Math.max(inicio, Number(validos[j + 1][0])) : dur;
+        const peso = Math.max(1, String(validos[j][1]).trim().length);
+        if (tAtual >= fim) charsLidos += peso;
+        else if (tAtual >= inicio) { charsLidos += peso * (fim > inicio ? Math.max(0, Math.min(1, (tAtual - inicio) / (fim - inicio))) : 1); break; }
+        else break;
+      }
+      fracao = charsLidos / soma;
+    }
+  }
+  return Math.min(1, (feito + (PESOS[idx] || 0) * fracao) / total);
 }
 if (ROLAR) {
   try { for (const ev of ['wheel', 'touchstart']) window.parent.document.addEventListener(ev, () => { usuarioRolou = true; }, {passive: true}); } catch (e) {}
