@@ -1290,7 +1290,7 @@ def botoes_rolagem_rapida():
           const target = main && main.scrollHeight > main.clientHeight ? main : doc.scrollingElement;
           target.scrollTo({top: edge === 'top' ? 0 : target.scrollHeight, behavior: 'smooth'});
         }
-        for (const [label, edge, title] of [['? Subir r?pido', 'top', 'Ir ao in?cio da conversa'], ['? Descer r?pido', 'bottom', 'Ir ao fim da conversa']]) {
+        for (const [label, edge, title] of [['\u2191 Subir r\u00e1pido', 'top', 'Ir ao in\u00edcio da conversa'], ['\u2193 Descer r\u00e1pido', 'bottom', 'Ir ao fim da conversa']]) {
           const button = doc.createElement('button');
           button.type = 'button'; button.textContent = label; button.title = title;
           button.style.cssText = 'border:1px solid #64748b;border-radius:8px;padding:7px 10px;background:#111827;color:white;box-shadow:0 2px 8px #0004;cursor:pointer;';
