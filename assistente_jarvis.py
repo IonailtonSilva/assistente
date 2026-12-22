@@ -1687,7 +1687,7 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   if (MAPA.length) {
     const m = MAPA[Math.min(idx, MAPA.length - 1)];
     const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-    const tAtual = Math.min(dur, audio.currentTime + 0.15);
+    const tAtual = Math.min(dur, audio.currentTime + 0.20);
     pos = (m[0] + m[1] + (m[2] - m[1]) * (dur ? Math.min(1, tAtual / dur) : 0)) * (bl.length / Math.max(1, NBLOCOS));
   } else pos = progresso() * bl.length;
   const i = Math.max(0, Math.min(bl.length - 1, Math.floor(pos))), frac = Math.max(0, Math.min(1, pos - i));
