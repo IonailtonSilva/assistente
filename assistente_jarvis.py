@@ -1202,6 +1202,9 @@ def _parece_conta(tok):
 
 def limpar_simbolos(t):
     """Só diz "menos" em contas de verdade. Hifens e travessões comuns viram pausa, e símbolos viram palavras."""
+    # Remove separadores e marcadores repetidos antes de enviar o texto ao TTS.
+    t = re.sub(r"(?m)^[ \t]*(?:(?:-{2,}|-[ \t]+|[\u2013\u2014][ \t]+))+", "", t)
+    t = re.sub(r"(?<!\w)-{2,}(?!\w)", ", ", t)
     t = re.sub(r"(?m)^\s*[-•*+–—]\s+", "", t)  # marcadores de lista
     for padrao, fala in SIMBOLOS:
         t = re.sub(padrao, fala, t)
