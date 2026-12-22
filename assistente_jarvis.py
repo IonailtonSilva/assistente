@@ -2116,7 +2116,7 @@ def dividir_em_partes(texto, tam=700):
 
 
 async def _edge_varias(textos, voz, velocidade):
-  """Gera todos os áudios em paralelo e salva os timestamps de cada palavra."""
+  """Gera todos os áudios em paralelo (com timeout de segurança) e salva os timestamps."""
 
   async def _gerar_um(txt):
     if not txt.strip():
@@ -2129,11 +2129,12 @@ async def _edge_varias(textos, voz, velocidade):
     async for chunk in comunicador.stream():
       if chunk["type"] == "audio":
         audio_bytes.extend(chunk["data"])
-      elif chunk["type"] == "WordBoundary":
+      elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
         marcos.append([round(chunk["offset"] / 10_000_000.0, 3), chunk["text"]])
     return bytes(audio_bytes), marcos
 
-  return await asyncio.gather(*[_gerar_um(t) for t in textos])
+  tarefas = [asyncio.wait_for(_gerar_um(t), timeout=15.0) for t in textos]
+  return await asyncio.gather(*tarefas)
 
 
 def sintetizar_varias(partes, voz, velocidade):
