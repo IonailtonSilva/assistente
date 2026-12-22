@@ -1719,15 +1719,65 @@ function progresso() {
 }
 if (ROLAR) {
   try { for (const ev of ['wheel', 'touchstart']) window.parent.document.addEventListener(ev, () => { usuarioRolou = true; }, {passive: true}); } catch (e) {}
-  setInterval(() => {
-    if (leitura || usuarioRolou || audio.paused) return;  // se você rolar a tela, ela deixa de rolar sozinha
-    const a = localizar();
-    if (!a) return;
-    const r = a.msg.getBoundingClientRect(), c = a.cont.getBoundingClientRect();
-    const alvo = (r.top - c.top + a.cont.scrollTop) + progresso() * r.height - a.cont.clientHeight * 0.4;
-    a.cont.scrollTop += (alvo - a.cont.scrollTop) * 0.25;
-  }, 50);
-}
+  setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto junto
+  if (!leitura) return;
+  const ov = window.parent.document.getElementById('jarvis-leitura');
+  if (!ov) { leitura = false; posicionar(); return; }
+  const parado = usuarioRolou && ROLAR;
+  const rotulo = ov.querySelector('#jv-estado'), seguir = ov.querySelector('#jv-seguir');
+  if (seguir) seguir.style.display = parado ? '' : 'none';
+  if (rotulo) rotulo.textContent = audio.paused ? '' : (parado ? 'Você rolou: acompanhamento pausado' : 'Acompanhando a leitura');
+  if (audio.paused && !esperando) return;
+
+  if (!ov._bl) {
+    let raiz = ov.querySelector('.pag');
+    while (raiz.children.length === 1 && raiz.children[0].tagName === 'DIV' && !/katex|math/.test(raiz.children[0].className)) {
+      raiz = raiz.children[0];
+    }
+    const lista = [];
+    for (const el of raiz.children) {
+      if ((el.tagName === 'UL' || el.tagName === 'OL') && el.children.length) {
+        for (const li of el.children) lista.push(li);
+      } else {
+        lista.push(el);
+      }
+    }
+    ov._bl = lista;
+    // Calcula o peso acumulado de cada bloco com base no texto real renderizado na tela
+    let acc = 0;
+    ov._pesos = lista.map((el) => {
+      const len = Math.max(15, (el.innerText || el.textContent || '').trim().length);
+      acc += len;
+      return acc;
+    });
+    ov._totalChars = acc || 1;
+    ov._i = -1;
+  }
+
+  const bl = ov._bl;
+  if (!bl.length) return;
+
+  // Progresso global da narração (0.0 a 1.0)
+  const prog = progresso();
+  const alvoChar = prog * ov._totalChars;
+
+  // Encontra exatamente o bloco correspondente ao caractere atual da fala
+  let i = ov._pesos.findIndex((p) => alvoChar <= p);
+  if (i === -1) i = bl.length - 1;
+
+  const iniChar = i > 0 ? ov._pesos[i - 1] : 0;
+  const fimChar = ov._pesos[i];
+  const frac = Math.max(0, Math.min(1, (alvoChar - iniChar) / Math.max(1, fimChar - iniChar)));
+
+  if (ov._i !== i) {
+    if (ov._i >= 0) bl[ov._i].classList.remove('atual');
+    bl[i].classList.add('atual');
+    ov._i = i;
+  }
+  if (ROLAR && !usuarioRolou) {
+    ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.85;
+  }
+}, 25);
 
 // Senoide branca: a amplitude acompanha o volume da voz; a fase vai deslizando.
 function senoide(x0, y0, w, h, nivel) {
