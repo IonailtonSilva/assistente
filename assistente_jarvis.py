@@ -1743,8 +1743,8 @@ function progresso() {
   let feito = 0;
   for (let k = 0; k < idx; k++) feito += PESOS[k] || 0;
   const dur = (audio.duration && isFinite(audio.duration)) ? audio.duration : 0;
-  // + 0.45s compensa a latência do áudio e a transição de 0.25s do destaque amarelo
-  const tAtual = dur ? Math.min(dur, (audio.currentTime || 0) + 0.45) : 0;
+  // Usa o tempo real do áudio para evitar deslocar artificialmente o destaque.
+  const tAtual = dur ? Math.min(dur, audio.currentTime || 0) : 0;
   return Math.min(1, (feito + (PESOS[idx] || 0) * (dur ? tAtual / dur : 0)) / total);
 }
 if (ROLAR) {
