@@ -821,8 +821,13 @@ def sintetizar_voz(texto, voz="pt-BR-FranciscaNeural", velocidade="+0%", pronunc
             audio = asyncio.run(_edge(limpo, voz, velocidade))
             if audio:
                 return audio
-        except Exception:
-            pass
+        except Exception as e:
+            detalhe = str(e).replace("\n", " ")[:240]
+            st.session_state.setdefault("log", []).append(f"Edge TTS falhou; fallback para gTTS: {detalhe}")
+            st.toast("A voz neural falhou; usando a voz reserva, que pode soar mais rob?tica.")
+    else:
+        st.session_state.setdefault("log", []).append("Edge TTS indispon?vel; fallback para gTTS.")
+        st.toast("Edge TTS n?o est? instalado; usando a voz reserva, que pode soar mais rob?tica.")
     buf = io.BytesIO()
     gTTS(text=limpo, lang="pt", tld="com.br").write_to_fp(buf)
     return buf.getvalue()
@@ -1281,31 +1286,35 @@ def botoes_rolagem_rapida():
     codigo = """<!doctype html><html><body><script>
     try {
       const doc = window.parent.document;
-      if (!doc.getElementById('jarvis-quick-scroll')) {
-        const box = doc.createElement('div');
-        box.id = 'jarvis-quick-scroll';
-        box.style.cssText = 'position:fixed;right:18px;bottom:5.2rem;z-index:99999;display:flex;gap:6px;';
-        function scrollToEdge(edge) {
-          const candidates = [
-            ...doc.querySelectorAll('[data-testid="stMain"], [data-testid="stAppViewContainer"], section, main, body, html')
-          ].filter(el => el.scrollHeight - el.clientHeight > 20);
-          candidates.sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight));
-          const target = candidates[0] || doc.scrollingElement || doc.documentElement;
-          const top = edge === 'top' ? 0 : Math.max(0, target.scrollHeight - target.clientHeight);
-          target.scrollTop = top;
-          if (typeof target.scrollTo === 'function') target.scrollTo({top, behavior: 'smooth'});
-          const win = window.parent;
-          win.scrollTo({top: edge === 'top' ? 0 : Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight), behavior: 'smooth'});
+      const old = doc.getElementById('jarvis-quick-scroll');
+      if (old) old.remove();
+      const box = doc.createElement('div');
+      box.id = 'jarvis-quick-scroll';
+      box.style.cssText = 'position:fixed;right:18px;bottom:5.2rem;z-index:99999;display:flex;gap:6px;';
+      const handler = new doc.defaultView.Function('event', `
+        const edge = event.currentTarget.dataset.edge;
+        const selectors = '[data-testid="stMain"], [data-testid="stAppViewContainer"], main, body, html';
+        const els = [...document.querySelectorAll(selectors)];
+        for (const el of els) {
+          const max = Math.max(0, el.scrollHeight - el.clientHeight);
+          if (max > 0) {
+            const top = edge === 'top' ? 0 : max;
+            el.scrollTo({top: top, behavior: 'smooth'});
+            el.scrollTop = top;
+          }
         }
-        for (const [label, edge, title] of [['\u2191 Subir r\u00e1pido', 'top', 'Ir ao in\u00edcio da conversa'], ['\u2193 Descer r\u00e1pido', 'bottom', 'Ir ao fim da conversa']]) {
-          const button = doc.createElement('button');
-          button.type = 'button'; button.textContent = label; button.title = title;
-          button.style.cssText = 'border:1px solid #64748b;border-radius:8px;padding:7px 10px;background:#111827;color:white;box-shadow:0 2px 8px #0004;cursor:pointer;';
-          button.addEventListener('click', () => scrollToEdge(edge));
-          box.appendChild(button);
-        }
-        doc.body.appendChild(box);
+        if (edge === 'top') window.scrollTo({top: 0, behavior: 'smooth'});
+        else window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
+      `);
+      for (const [label, edge, title] of [['\u2191 Subir r\u00e1pido', 'top', 'Ir ao inicio da conversa'], ['\u2193 Descer r\u00e1pido', 'bottom', 'Ir ao fim da conversa']]) {
+        const button = doc.createElement('button');
+        button.type = 'button'; button.textContent = label; button.title = title;
+        button.dataset.edge = edge;
+        button.style.cssText = 'border:1px solid #64748b;border-radius:8px;padding:7px 10px;background:#111827;color:white;box-shadow:0 2px 8px #0004;cursor:pointer;';
+        button.addEventListener('click', handler);
+        box.appendChild(button);
       }
+      doc.body.appendChild(box);
     } catch (e) {}
     </script></body></html>"""
     _html(codigo, altura=1)
