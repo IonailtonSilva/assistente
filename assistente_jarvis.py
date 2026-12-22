@@ -1373,7 +1373,7 @@ HTML_VISUALIZADOR = r"""<!DOCTYPE html>
   #barra{padding-right:54px}
   #box.full #barra{padding-right:66px}
   @media(max-width:640px){
-    #vm,#vp,#bler{display:none}
+    #vm,#vp{display:none}
     #barra,#box.full #barra{height:60px;padding:0 52px 0 8px;gap:5px}
     .b{min-width:30px}
     #tl{min-width:32px}
@@ -3488,6 +3488,34 @@ def responder_gemini(pergunta, api_key, modelo, n_gemini):
     )
 
 
+def gerar_imagem_resposta(pergunta, resposta):
+    """Gera uma ilustra??o opcional para uma resposta usando o Gemini Image."""
+    chave = obter_chave("GEMINI_API_KEY") or st.session_state.cfg.get("chaves", {}).get(
+        "Gemini", ""
+    )
+    if not chave:
+        raise RuntimeError("Informe uma chave Gemini na aba IA para gerar imagens.")
+    if genai is None:
+        raise RuntimeError(
+            "Instale ou atualize google-genai para usar a gera??o de imagens."
+        )
+    prompt = (
+        "Create one clear educational illustration based on the question and answer below. "
+        "For engineering topics, make it conceptual and illustrative only. Do not invent "
+        "measurements or technical specifications. Avoid all text, labels, numbers, and equations. "
+        "Use a clean, readable composition.\n\n"
+        f"Question: {pergunta[:1800]}\nAnswer: {resposta[:3500]}"
+    )
+    resultado = genai.Client(api_key=chave).interactions.create(
+        model="gemini-3.1-flash-image", input=prompt
+    )
+    imagem = getattr(resultado, "output_image", None)
+    dados = getattr(imagem, "data", None)
+    if not dados:
+        raise RuntimeError("O modelo terminou sem devolver uma imagem.")
+    return base64.b64decode(dados)
+
+
 # ===============================================================
 # INTERFACE STREAMLIT
 # ===============================================================
@@ -3545,6 +3573,7 @@ for chave, padrao in (
     ("busca", ""),
     ("trechos_busca", None),
     ("fb_aberto", None),
+    ("imagens_geradas", {}),
 ):
     st.session_state.setdefault(chave, padrao)
 
@@ -3951,10 +3980,37 @@ desenhar_historico()
 slot_anexos = st.empty()  # lista de anexos (preenchida depois de receber os arquivos)
 
 votos = _fb_conversa(st.session_state.get("conv_id")) if create_engine else {}
+
+
+def controlar_imagem_resposta(pergunta, resposta, identificador):
+    assinatura = hashlib.sha256(f"{pergunta}\0{resposta}".encode("utf-8")).hexdigest()[
+        :20
+    ]
+    imagens = st.session_state.imagens_geradas
+    if st.button("??? Gerar ilustra??o", key=f"imagem_{identificador}_{assinatura}"):
+        with st.spinner("Gerando uma ilustra??o com o Gemini..."):
+            try:
+                imagens[assinatura] = gerar_imagem_resposta(pergunta, resposta)
+            except Exception as e:
+                st.error(f"N?o consegui gerar a imagem: {str(e)[:700]}")
+    if assinatura in imagens:
+        st.image(
+            imagens[assinatura],
+            caption="Ilustra??o conceitual gerada por IA; confira detalhes t?cnicos no texto.",
+            use_container_width=True,
+        )
+
+
 for i, (papel, texto) in enumerate(st.session_state.chat):
     with st.chat_message(papel):
         st.write(texto)
         if papel == "assistant":
+            pergunta_imagem = (
+                st.session_state.chat[i - 1][1]
+                if i > 0 and st.session_state.chat[i - 1][0] == "user"
+                else ""
+            )
+            controlar_imagem_resposta(pergunta_imagem, texto, i)
             b1, b2, b3, _ = st.columns([1, 1, 1, 7])
             if voz_ligada and b1.button(
                 "🔊", key=f"ouvir_{i}", help="Ouvir esta resposta"
@@ -4155,7 +4211,9 @@ if pergunta:
         )
         sinalizar_retomar()
         st.stop()
-    st.chat_message("assistant").write(texto)
+    with st.chat_message("assistant"):
+        st.write(texto)
+        controlar_imagem_resposta(pergunta, texto, len(st.session_state.chat) + 1)
     st.session_state.chat += [("user", pergunta), ("assistant", texto)]
     salvar_conversa()
     st.session_state.ultima_resposta = time.time()
