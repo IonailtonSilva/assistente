@@ -1286,9 +1286,16 @@ def botoes_rolagem_rapida():
         box.id = 'jarvis-quick-scroll';
         box.style.cssText = 'position:fixed;right:18px;bottom:5.2rem;z-index:99999;display:flex;gap:6px;';
         function scrollToEdge(edge) {
-          const main = doc.querySelector('[data-testid="stMain"]');
-          const target = main && main.scrollHeight > main.clientHeight ? main : doc.scrollingElement;
-          target.scrollTo({top: edge === 'top' ? 0 : target.scrollHeight, behavior: 'smooth'});
+          const candidates = [
+            ...doc.querySelectorAll('[data-testid="stMain"], [data-testid="stAppViewContainer"], section, main, body, html')
+          ].filter(el => el.scrollHeight - el.clientHeight > 20);
+          candidates.sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight));
+          const target = candidates[0] || doc.scrollingElement || doc.documentElement;
+          const top = edge === 'top' ? 0 : Math.max(0, target.scrollHeight - target.clientHeight);
+          target.scrollTop = top;
+          if (typeof target.scrollTo === 'function') target.scrollTo({top, behavior: 'smooth'});
+          const win = window.parent;
+          win.scrollTo({top: edge === 'top' ? 0 : Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight), behavior: 'smooth'});
         }
         for (const [label, edge, title] of [['\u2191 Subir r\u00e1pido', 'top', 'Ir ao in\u00edcio da conversa'], ['\u2193 Descer r\u00e1pido', 'bottom', 'Ir ao fim da conversa']]) {
           const button = doc.createElement('button');
