@@ -1150,7 +1150,7 @@ NOMES_GREGOS = {
     chr(0x03B5): "epsilon",
     chr(0x03B6): "zeta",
     chr(0x03B7): "eta",
-    chr(0x03B8): "teta",
+    chr(0x03B8): "téta",
     chr(0x03B9): "iota",
     chr(0x03BA): "kappa",
     chr(0x03BB): "lambda",
@@ -1159,7 +1159,7 @@ NOMES_GREGOS = {
     chr(0x03BE): "ksi",
     chr(0x03BF): "omicron",
     chr(0x03C0): "pi",
-    chr(0x03C1): "rho",
+    chr(0x03C1): "rhô",
     chr(0x03C2): "sigma",
     chr(0x03C3): "sigma",
     chr(0x03C4): "tau",
@@ -1951,10 +1951,10 @@ LATEX_PALAVRAS = {
     "log": " logaritmo de ",
     "pi": " pi ",
     "eta": " eta ",
-    "rho": " rho ",
+    "rho": " rhô ",
     "mu": " mu ",
     "sigma": " sigma ",
-    "theta": " teta ",
+    "theta": " téta ",
     "alpha": " alfa ",
     "beta": " beta ",
     "epsilon": " épsilon ",
@@ -2231,7 +2231,7 @@ def enviar_trechos(audios, ini, fim=False, marcos=None):
     </script>""")
 
 def tocar_texto(texto):
-  """Lê a resposta inteira. As 2 primeiras partes ficam prontas logo e já começam a tocar; o resto chega depois."""
+  """Lê a resposta inteira, enviando os trechos seguintes em pequenos lotes conforme ficam prontos."""
   try:
     partes, mapa, nblocos = partes_com_mapa(texto)
     if not partes:
@@ -2256,12 +2256,18 @@ def tocar_texto(texto):
     )
     ESTADO_RUN["tocando"] = True
     if len(partes) > 2:
-      try:
-        restante_audios = sintetizar_varias(partes[2:], voz, vel)
-        restante_marcos = [_MARCOS_TTS.get(p, []) for p in partes[2:]]
-        enviar_trechos(restante_audios, 2, True, restante_marcos)
-      except Exception:
-        enviar_trechos([], 2, True, [])
+      inicio = 2
+      while inicio < len(partes):
+        fim_lote = min(inicio + 2, len(partes))
+        try:
+          lote = partes[inicio:fim_lote]
+          audios_lote = sintetizar_varias(lote, voz, vel)
+          marcos_lote = [_MARCOS_TTS.get(p, []) for p in lote]
+          enviar_trechos(audios_lote, inicio, fim_lote == len(partes), marcos_lote)
+          inicio = fim_lote
+        except Exception:
+          enviar_trechos([], inicio, True, [])
+          break
   except Exception as e:
     st.warning(f"Não consegui gerar a voz: {e}")
 
