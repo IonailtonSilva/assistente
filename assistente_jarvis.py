@@ -2224,7 +2224,7 @@ def partes_com_mapa(texto, limite=20000):
 
 
 def enviar_trechos(audios, ini, fim=False, marcos=None):
-  """Envia as partes seguintes do áudio + marcos de tempo para o player que já está tocando."""
+  """Envia as partes seguintes do áudio + marcos para o player, insistindo até o iframe estar pronto."""
   payload = json.dumps({
       "jarvis": "trechos",
       "ini": ini,
@@ -2233,9 +2233,17 @@ def enviar_trechos(audios, ini, fim=False, marcos=None):
       "fim": fim,
   })
   _html(f"""<script>
-      for (const f of window.parent.frames) {{
-        try {{ f.postMessage({payload}, '*'); }} catch (e) {{}}
-      }}
+      (function() {{
+        const msg = {payload};
+        let tentativas = 0;
+        function disparar() {{
+          for (const f of window.parent.frames) {{
+            try {{ f.postMessage(msg, '*'); }} catch (e) {{}}
+          }}
+          if (++tentativas < 25) setTimeout(disparar, 200);
+        }}
+        disparar();
+      }})();
     </script>""")
 
 def tocar_texto(texto):
