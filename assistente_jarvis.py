@@ -1264,21 +1264,146 @@ def limpar_simbolos(t):
     )
 
 
+UNIDADES_EXTENSO = {
+    "kJ/(kg·K)": "quilojoules por quilograma kelvin",
+    "kJ/kgK": "quilojoules por quilograma kelvin",
+    "W/(m²·K)": "watts por metro quadrado kelvin",
+    "W/m²K": "watts por metro quadrado kelvin",
+    "W/m2K": "watts por metro quadrado kelvin",
+    "W/(m·K)": "watts por metro kelvin",
+    "W/mK": "watts por metro kelvin",
+    "kg/m³": "quilogramas por metro cúbico",
+    "kg/m3": "quilogramas por metro cúbico",
+    "m³/s": "metros cúbicos por segundo",
+    "m3/s": "metros cúbicos por segundo",
+    "m³/h": "metros cúbicos por hora",
+    "m3/h": "metros cúbicos por hora",
+    "kJ/kg": "quilojoules por quilograma",
+    "L/min": "litros por minuto",
+    "l/min": "litros por minuto",
+    "kg/s": "quilogramas por segundo",
+    "km/h": "quilômetros por hora",
+    "m/s": "metros por segundo",
+    "L/s": "litros por segundo",
+    "l/s": "litros por segundo",
+    "kN·m": "quilonewton metro",
+    "N·m": "newton metro",
+    "Nm": "newton metro",
+    "kN/m": "quilonewton por metro",
+    "N/m": "newton por metro",
+    "Pa·s": "pascal segundo",
+    "mmHg": "milímetros de mercúrio",
+    "°C": "graus Celsius",
+    "°F": "graus Fahrenheit",
+    "MPa": "megapascals",
+    "kPa": "quilopascals",
+    "GPa": "gigapascals",
+    "mca": "metros de coluna d'água",
+    "kW": "quilowatts",
+    "MW": "megawatts",
+    "kJ": "quilojoules",
+    "MJ": "megajoules",
+    "kcal": "quilocalorias",
+    "BTU": "B T U",
+    "kN": "quilonewtons",
+    "MN": "meganewtons",
+    "kHz": "quilohertz",
+    "MHz": "megahertz",
+    "mV": "milivolts",
+    "kV": "quilovolts",
+    "mA": "miliampères",
+    "μm": "micrômetros",
+    "µm": "micrômetros",
+    "um": "micrômetros",
+    "m²": "metros quadrados",
+    "m2": "metros quadrados",
+    "m³": "metros cúbicos",
+    "m3": "metros cúbicos",
+    "rpm": "rotações por minuto",
+    "psi": "p s i",
+    "atm": "atmosferas",
+    "bar": "bar",
+    "Pa": "pascals",
+    "W": "watts",
+    "J": "joules",
+    "cal": "calorias",
+    "cv": "cavalos-vapor",
+    "hp": "H P",
+    "Hz": "hertz",
+    "V": "volts",
+    "A": "ampères",
+    "Ω": "ohms",
+    "Ω": "ohms",
+    "ohm": "ohms",
+    "mm": "milímetros",
+    "cm": "centímetros",
+    "km": "quilômetros",
+    "mg": "miligramas",
+    "kg": "quilogramas",
+    "g": "gramas",
+    "t": "toneladas",
+    "K": "kelvin",
+    "rad": "radianos",
+    "m": "metros",
+    "s": "segundos",
+}
+
+
 def preparar_para_fala(texto, pronuncia=True):
+    simbolos_unidade = sorted(UNIDADES_EXTENSO, key=len, reverse=True)
+    padrao_unidade = "|".join(re.escape(s) for s in simbolos_unidade)
+    frases_extenso = set(UNIDADES_EXTENSO.values()) | {
+        "pascal", "pascais", "quilopascal", "quilopascais",
+        "megapascal", "megapascais", "número de Reynolds",
+        "diferença de temperatura média logarítmica",
+        "número de unidades de transferência",
+        "altura líquida positiva de sucção",
+    }
+    padrao_extenso = "|".join(re.escape(s) for s in sorted(frases_extenso, key=len, reverse=True))
+    siglas_redundantes = padrao_unidade + r"|Re|LMTD|NTU|NPSH"
+    texto = re.sub(
+        rf"(?i:(?<!\w)(?:{padrao_extenso}))\s*\(\s*(?:{siglas_redundantes})\s*\)",
+        lambda m: re.sub(r"\s*\([^()]*\)\s*$", "", m.group(0)).rstrip(),
+        texto,
+    )
+
+    def expandir_unidade(m):
+        return UNIDADES_EXTENSO[m.group(1)]
+
+    unidades_entre_parenteses = [s for s in simbolos_unidade if s not in {"m", "g", "t", "s"}]
+    padrao_parenteses = "|".join(re.escape(s) for s in unidades_entre_parenteses)
+    texto = re.sub(
+        rf"\(\s*({padrao_parenteses})\s*\)",
+        expandir_unidade,
+        texto,
+    )
+    texto = re.sub(
+        rf"(?<=\d)(\s*)({padrao_unidade})(?!\w)",
+        lambda m: (m.group(1) or " ") + UNIDADES_EXTENSO[m.group(2)],
+        texto,
+    )
+    unidades_contextuais = [s for s in simbolos_unidade if s not in {"m", "g", "t", "s"}]
+    padrao_contextual = "|".join(re.escape(s) for s in unidades_contextuais)
+    contexto_tecnico = (
+        r"\b(?:valores\s+em|medido\s+em|expressa\s+em|expresso\s+em|"
+        r"dada\s+em|dado\s+em|unidades?|em|para|de|por)\s+"
+    )
+    texto = re.sub(
+        rf"({contexto_tecnico})({padrao_contextual})(?!\w)",
+        lambda m: (m.group(1) or " ") + UNIDADES_EXTENSO[m.group(2)],
+        texto,
+    )
     texto = expandir_simbolos(texto)
     texto = limpar_simbolos(texto)
     texto = re.sub(r"[*_#`$]", "", texto)
     for padrao, troca in TROCAS_FALA:
         texto = re.sub(padrao, troca, texto)
-    if (
-        pronuncia
-    ):  # troca o seu nome pela grafia que soa certo (definida na barra lateral)
+    if pronuncia:
         falado = carregar_pronuncia()
         texto = re.sub(
             re.escape(NOME_USUARIO), lambda m: falado, texto, flags=re.IGNORECASE
         )
     return texto
-
 
 async def _edge(texto, voz, velocidade):
     com = edge_tts.Communicate(texto, voz, rate=velocidade)
