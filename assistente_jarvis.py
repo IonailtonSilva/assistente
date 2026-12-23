@@ -1332,6 +1332,13 @@ UNIDADES_EXTENSO = {
     "Hz": "hertz",
     "V": "volts",
     "A": "ampères",
+    "N": "newtons",
+    "C": "coulombs",
+    "F": "farads",
+    "H": "henries",
+    "S": "siemens",
+    "T": "teslas",
+    "L": "litros",
     "Ω": "ohms",
     "Ω": "ohms",
     "ohm": "ohms",
@@ -1370,7 +1377,7 @@ def preparar_para_fala(texto, pronuncia=True):
     def expandir_unidade(m):
         return UNIDADES_EXTENSO[m.group(1)]
 
-    unidades_entre_parenteses = [s for s in simbolos_unidade if s not in {"m", "g", "t", "s"}]
+    unidades_entre_parenteses = [s for s in simbolos_unidade if len(s) > 1 or s in {"Ω", "Ω"}]
     padrao_parenteses = "|".join(re.escape(s) for s in unidades_entre_parenteses)
     texto = re.sub(
         rf"\(\s*({padrao_parenteses})\s*\)",
@@ -1378,11 +1385,17 @@ def preparar_para_fala(texto, pronuncia=True):
         texto,
     )
     texto = re.sub(
+        r"\s*\(\s*([A-Za-z])(\d+)?\s*\)",
+        lambda m: " " + m.group(1) + (" " + m.group(2) if m.group(2) else ""),
+        texto,
+    )
+
+    texto = re.sub(
         rf"(?<=\d)(\s*)({padrao_unidade})(?!\w)",
         lambda m: (m.group(1) or " ") + UNIDADES_EXTENSO[m.group(2)],
         texto,
     )
-    unidades_contextuais = [s for s in simbolos_unidade if s not in {"m", "g", "t", "s"}]
+    unidades_contextuais = [s for s in simbolos_unidade if len(s) > 1 or s in {"Ω", "Ω"}]
     padrao_contextual = "|".join(re.escape(s) for s in unidades_contextuais)
     contexto_tecnico = (
         r"\b(?:valores\s+em|medido\s+em|expressa\s+em|expresso\s+em|"
@@ -1393,6 +1406,7 @@ def preparar_para_fala(texto, pronuncia=True):
         lambda m: (m.group(1) or " ") + UNIDADES_EXTENSO[m.group(2)],
         texto,
     )
+    texto = re.sub(r"\b([A-Za-z])(\d+)\b", r"\1 \2", texto)
     texto = expandir_simbolos(texto)
     texto = limpar_simbolos(texto)
     texto = re.sub(r"[*_#`$]", "", texto)
