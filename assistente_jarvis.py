@@ -1589,7 +1589,7 @@ const FILA_TRECHOS = new Map();
 const ROLAR = __ROLAR__;
 audio.src = 'data:audio/mpeg;base64,' + TRECHOS[0];
 const VISIVEL = __VISIVEL__;
-const MAPA = __MAPA__;  // para cada parte da narração: [bloco, início, fim] do texto na tela
+const MAPA = __MAPA__;  // [bloco, início, fim, assinatura normalizada] por trecho
 const MARCOS = __MARCOS__;
 const FALA_ID = '__FALA_ID__';
 try {
@@ -1761,6 +1761,8 @@ function irPara(t) {  // vai ao instante t (segundos) da narração inteira
   for (let i = 0; i < alvo; i++) ant += duracao(i);
   const desloc = Math.max(0, Math.min(t - ant, duracao(alvo) - 0.05));
   usuarioRolou = false; esperando = false; concluido = false;
+  const ov = window.parent.document.getElementById('jarvis-leitura');
+  if (ov) { if (ov._i >= 0 && ov._bl && ov._bl[ov._i]) ov._bl[ov._i].classList.remove('atual'); ov._i = -1; }
   if (alvo === idx) { audio.currentTime = desloc; audio.play().catch(() => {}); }
   else { pendente = desloc; tocarTrecho(alvo); }
 }
@@ -1849,24 +1851,19 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
   if (audio.paused && !esperando) return;
 
   if (!ov._bl) {
-    let raiz = ov.querySelector('.pag');
-    while (raiz.children.length === 1 && raiz.children[0].tagName === 'DIV' && !/katex|math/.test(raiz.children[0].className)) {
-      raiz = raiz.children[0];
-    }
-    const lista = [];
-    for (const el of raiz.children) {
-      if ((el.tagName === 'UL' || el.tagName === 'OL') && el.children.length) {
-        for (const li of el.children) lista.push(li);
-      } else {
-        lista.push(el);
-      }
-    }
-    ov._bl = lista;
-    // Calcula o peso acumulado de cada bloco com base no texto real renderizado na tela
+    ov._bl = Array.from(ov.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,tr,.katex-display'))
+      .filter((el) => {
+        if (el.tagName === 'P' && el.closest('li,blockquote')) return false;
+        const estilo = window.parent.getComputedStyle(el), r = el.getBoundingClientRect();
+        return estilo.display !== 'none' && estilo.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+      });
+    ov._bl.forEach((el) => {
+      const texto = (el.innerText || el.textContent || '').toLowerCase();
+      el._norm = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+    });
     let acc = 0;
-    ov._pesos = lista.map((el) => {
-      const len = Math.max(15, (el.innerText || el.textContent || '').trim().length);
-      acc += len;
+    ov._pesos = ov._bl.map((el) => {
+      acc += Math.max(15, el._norm.length);
       return acc;
     });
     ov._totalChars = acc || 1;
@@ -1875,12 +1872,28 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
 
   const bl = ov._bl;
   if (!bl.length) return;
-
-  // O mapa liga cada trecho de áudio ao bloco exato da resposta visível.
   const ref = MAPA[idx];
-  let i, frac;
-  if (ref && bl[ref[0]]) {
-    i = ref[0];
+  let i = -1, frac = 0;
+  if (ref && Number.isInteger(ref[0])) {
+    const bi = Math.max(0, Math.min(bl.length - 1, ref[0])), assinatura = ref[3] || '';
+    i = Math.max(0, Math.min(bl.length - 1, bi));
+    if (assinatura && bl[i] && (!bl[i]._norm || (!bl[i]._norm.includes(assinatura) && !assinatura.includes(bl[i]._norm)))) {
+      const inicio = Math.max(0, bi - 3, ov._i >= 0 ? ov._i : 0);
+      const fim = Math.min(bl.length - 1, bi + 4);
+      let melhor = -1, nota = -1;
+      const termos = assinatura.split(' ').filter(Boolean);
+      for (let j = inicio; j <= fim; j++) {
+        const norm = bl[j]._norm;
+        let pontos = norm && (norm.includes(assinatura) || assinatura.includes(norm)) ? 1 : 0;
+        if (!pontos && termos.length) {
+          const presentes = termos.filter((p) => norm.includes(p)).length;
+          pontos = presentes / Math.max(termos.length, norm.split(' ').length);
+        }
+        if (pontos > nota) { nota = pontos; melhor = j; }
+      }
+      if (melhor >= 0) i = melhor;
+    }
+    if (ov._i >= 0 && i < ov._i) i = ov._i;
     frac = Math.max(0, Math.min(1, ref[1] + (ref[2] - ref[1]) * fracaoTrecho()));
   } else {
     const alvoChar = progresso() * ov._totalChars;
@@ -1889,15 +1902,22 @@ setInterval(() => {  // destaca o trecho que está sendo lido e rola o texto jun
     const iniChar = i > 0 ? ov._pesos[i - 1] : 0;
     const fimChar = ov._pesos[i];
     frac = Math.max(0, Math.min(1, (alvoChar - iniChar) / Math.max(1, fimChar - iniChar)));
+    if (ov._i >= 0 && i < ov._i) i = ov._i;
   }
 
   if (ov._i !== i) {
-    if (ov._i >= 0) bl[ov._i].classList.remove('atual');
+    if (ov._i >= 0 && bl[ov._i]) bl[ov._i].classList.remove('atual');
     bl[i].classList.add('atual');
     ov._i = i;
   }
   if (ROLAR && !usuarioRolou) {
-    ov.scrollTop += ((bl[i].offsetTop + frac * bl[i].offsetHeight - ov.clientHeight * 0.38) - ov.scrollTop) * 0.85;
+    const caixa = ov.getBoundingClientRect();
+    const ponto = bl[i].getBoundingClientRect().top + frac * bl[i].getBoundingClientRect().height - caixa.top;
+    const zonaMin = ov.clientHeight * 0.28, zonaMax = ov.clientHeight * 0.58;
+    let ajuste = 0;
+    if (ponto < zonaMin) ajuste = ponto - zonaMin;
+    else if (ponto > zonaMax) ajuste = ponto - zonaMax;
+    if (ajuste) ov.scrollTop += ajuste * 0.18;
   }
 }, 25);
 if (LEITURA === 'auto') { let t = 0; const tentar = () => { if (leitura || ++t > 12) return; abrirLeitura(); if (!leitura) setTimeout(tentar, 300); }; setTimeout(tentar, 400); }
@@ -2341,15 +2361,21 @@ def sintetizar_varias(partes, voz, velocidade):
 
 
 def dividir_blocos(texto):
-  """Divide a resposta em blocos alinhados aos elementos visuais (cada parágrafo, título, equação ou item de lista)."""
+  """Divide o Markdown em unidades correspondentes aos elementos de leitura do DOM."""
   blocos, atual, em_math = [], [], False
 
   def fechar():
     if atual:
-      blocos.append("\n".join(atual))
+      bloco = "\n".join(atual).strip()
+      if bloco:
+        blocos.append(bloco)
       atual.clear()
 
-  for linha in texto.split("\n"):
+  def separador_tabela(linha):
+    celulas = [c.strip() for c in linha.strip().strip("|").split("|")]
+    return bool(celulas) and all(re.fullmatch(r":?-{3,}:?", c) for c in celulas)
+
+  for linha in texto.splitlines():
     s = linha.strip()
     if em_math:
       atual.append(linha)
@@ -2368,23 +2394,41 @@ def dividir_blocos(texto):
     if not s:
       fechar()
       continue
-    if re.match(r"#{1,6}\s", s):
+    if re.match(r"^#{1,6}\s+", s):
       fechar()
-      atual.append(linha)
-      fechar()
+      blocos.append(linha.strip())
       continue
-    # Cada item de lista vira um bloco individual para sincronizar 1-para-1 com os <li> do HTML
-    if re.match(r"([-*+]|\d+[.)])\s", s):
+    if re.match(r"^>\s*", s):
       fechar()
-      atual.append(linha)
+      blocos.append(linha.strip())
       continue
-    atual.append(linha)
+    if "|" in s:
+      fechar()
+      if not separador_tabela(s):
+        blocos.append(linha.strip())
+      continue
+    if re.match(r"^(?:[-*+]|\d+[.)])\s+", s):
+      fechar()
+      atual.append(linha.rstrip())
+      continue
+    atual.append(linha.rstrip())
   fechar()
   return blocos
 
 
+def _assinatura_textual(texto, palavras=8):
+  texto = re.sub(r"(?s)\$\$.*?\$\$|\$(.*?)\$", " ", texto)
+  texto = re.sub(r"(?m)^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)", " ", texto)
+  texto = re.sub(r"\\[A-Za-z]+", " ", texto)
+  sem_acento = "".join(
+      c for c in unicodedata.normalize("NFD", texto.lower())
+      if unicodedata.category(c) != "Mn"
+  )
+  return " ".join(re.findall(r"[a-z0-9]+", sem_acento)[:palavras])
+
+
 def partes_com_mapa(texto, limite=20000):
-  """Partes de leitura sincronizadas com o tamanho real falado de cada bloco."""
+  """Partes de leitura sincronizadas com os elementos visuais e suas assinaturas."""
   blocos = dividir_blocos(texto)
   partes, mapa, total = [], [], 0
   for bi, bloco in enumerate(blocos):
@@ -2393,8 +2437,8 @@ def partes_com_mapa(texto, limite=20000):
     ).strip()
     if not falado:
       continue
+    assinatura_norm = _assinatura_textual(bloco) or _assinatura_textual(falado)
     sub = dividir_em_partes(falado)
-    # Usa o comprimento APÓS preparar_para_fala para refletir o tempo real de locução
     pesos_sub = [max(1, len(preparar_para_fala(p))) for p in sub]
     soma = sum(pesos_sub) or 1
     acc = 0
@@ -2402,11 +2446,10 @@ def partes_com_mapa(texto, limite=20000):
       if total >= limite:
         return partes, mapa, len(blocos)
       partes.append(p)
-      mapa.append([bi, round(acc / soma, 4), round((acc + peso) / soma, 4)])
+      mapa.append([bi, round(acc / soma, 4), round((acc + peso) / soma, 4), assinatura_norm])
       acc += peso
       total += len(p)
   return partes, mapa, len(blocos)
-
 
 def enviar_trechos(audios, ini, fim=False, marcos=None, fala_id=""):
   """Envia as partes seguintes do áudio + marcos para o player, insistindo até o iframe estar pronto."""
