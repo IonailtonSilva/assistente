@@ -1395,7 +1395,7 @@ def preparar_para_fala(texto, pronuncia=True):
         lambda m: (m.group(1) or " ") + UNIDADES_EXTENSO[m.group(2)],
         texto,
     )
-    unidades_contextuais = [s for s in simbolos_unidade if len(s) > 1 or s in {"Ω", "Ω"}]
+    unidades_contextuais = [s for s in simbolos_unidade if (len(s) > 1 and s != "um") or s in {"Ω", "Ω"}]
     padrao_contextual = "|".join(re.escape(s) for s in unidades_contextuais)
     contexto_tecnico = (
         r"\b(?:valores\s+em|medido\s+em|expressa\s+em|expresso\s+em|"
