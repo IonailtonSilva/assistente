@@ -24,6 +24,7 @@ import math
 import os
 import random
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -1019,11 +1020,22 @@ def executar_agente_gemini(client, historico, modelo):
         )
         for t in TOOLS
     ]
-    instrucao = montar_sistema()
+    biblioteca_ativa = (
+        st.session_state.get("cfg", {}).get("usar_biblioteca", True)
+        and bool(st.session_state.get("busca"))
+    )
+    instrucao = (
+        "Responda no idioma do usuário. Para esta consulta, use exclusivamente o trecho atual da biblioteca "
+        "abaixo e não use conhecimento prévio nem conteúdo de conversas anteriores. Se a informação solicitada "
+        "não estiver literalmente presente, responda apenas: 'Não encontrei esse trecho exato nos arquivos da biblioteca.'"
+        + contexto_biblioteca()
+        if biblioteca_ativa
+        else montar_sistema()
+    )
     config = types.GenerateContentConfig(
         system_instruction=instrucao,
-        tools=[types.Tool(function_declarations=declaracoes)],
-        temperature=0.0 if st.session_state.get("trechos_busca") else 0.7,
+        tools=[] if biblioteca_ativa else [types.Tool(function_declarations=declaracoes)],
+        temperature=0.0 if biblioteca_ativa else 0.7,
     )
     while True:
         resp = _com_tentativas(
@@ -3477,12 +3489,45 @@ def extrair_paginas(nome, dados):
     return [(None, extrair_texto(nome, dados))]
 
 
+def paginas_documento_cache(nome, dados):
+    """Extrai páginas com cache validado pelo SHA-256 dos bytes originais."""
+    assinatura = hashlib.sha256(dados).hexdigest()
+    pasta = Path(__file__).resolve().parent / ".cache_biblioteca"
+    caminho = pasta / (hashlib.sha256(nome.encode("utf-8")).hexdigest() + ".json")
+    try:
+        cache = json.loads(caminho.read_text(encoding="utf-8"))
+        if cache.get("sha256") == assinatura and cache.get("nome") == nome:
+            return [(p.get("pagina"), p.get("texto", "")) for p in cache.get("paginas", [])]
+    except (FileNotFoundError, json.JSONDecodeError, OSError, AttributeError):
+        pass
+    paginas = extrair_paginas(nome, dados)
+    pasta.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "nome": nome,
+        "sha256": assinatura,
+        "paginas": [{"pagina": pagina, "texto": texto} for pagina, texto in paginas],
+    }
+    temporario = caminho.with_suffix(".tmp")
+    temporario.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    temporario.replace(caminho)
+    return paginas
+
+
+def atualizar_cache_biblioteca():
+    """Limpa os textos extraídos e refaz o índice a partir dos documentos armazenados."""
+    pasta = Path(__file__).resolve().parent / ".cache_biblioteca"
+    if pasta.exists():
+        shutil.rmtree(pasta)
+    _indice_busca.clear()
+    return _indice_busca() is not None
+
+
 def adicionar_documento(nome, dados):
     """Indexa um documento na biblioteca (substitui o de mesmo nome). Devolve o número de trechos."""
     eng = _db()
     chunks = [
         (pag, c.replace("\x00", ""))
-        for pag, t in extrair_paginas(nome, dados)
+        for pag, t in paginas_documento_cache(nome, dados)
         for c in dividir_chunks(t)
     ]
     if eng is None or not chunks:
@@ -3617,10 +3662,9 @@ def contexto_biblioteca():
     ss = st.session_state
     if not ss.get("cfg", {}).get("usar_biblioteca", True) or not ss.get("busca"):
         return ""
-    if ss.get("trechos_busca") is None:
-        ss["trechos_busca"] = buscar_trechos(
-            ss["busca"], ss.get("cfg", {}).get("n_trechos", 5)
-        )
+    ss["trechos_busca"] = buscar_trechos(
+        ss["busca"], ss.get("cfg", {}).get("n_trechos", 5)
+    )
     if not ss["trechos_busca"]:
         return (
             "\n\nBUSCA NA BIBLIOTECA: nenhum trecho relevante foi encontrado para esta pergunta. "
@@ -3993,6 +4037,11 @@ def desenhar_historico():
 def responder_gemini(pergunta, api_key, modelo, n_gemini):
     """Usa o modelo escolhido ou percorre a lista Gemini ao atingir cota/indisponibilidade."""
     ss = st.session_state
+    biblioteca_ativa = ss.cfg.get("usar_biblioteca", True) and bool(ss.get("busca"))
+    if biblioteca_ativa:
+        ss.trechos_busca = buscar_trechos(pergunta, ss.cfg.get("n_trechos", 5))
+        ss.historico_gemini.clear()
+        n_gemini = 0
     modelos = [modelo]
     if ss.cfg.get("gemini_auto", True):
         configurados = [
@@ -4436,6 +4485,11 @@ with st.sidebar:
                 cfg["n_trechos"] = st.slider(
                     "Trechos por pergunta", 2, 10, cfg["n_trechos"], key="w_n_trechos"
                 )
+                if st.button("Atualizar cache da biblioteca", key="atualizar_cache_biblioteca"):
+                    with st.spinner("Atualizando índice da biblioteca..."):
+                        atualizar_cache_biblioteca()
+                    st.session_state.trechos_busca = None
+                    st.success("Cache limpo e índice da biblioteca atualizado.")
                 novos_docs = st.file_uploader(
                     "Adicionar documentos (datasheets, normas, apostilas)",
                     accept_multiple_files=True,

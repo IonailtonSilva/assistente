@@ -3,3 +3,4 @@ config_assistente.json
 __pycache__/
 venv/
 ouvinte_voz/
+.cache_biblioteca/
