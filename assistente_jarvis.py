@@ -984,13 +984,19 @@ def _e_sobrecarga(e):
     )
 
 
+def _e_cota(e):
+    """True se o erro indica limite de uso ou rate limit."""
+    s = str(e).lower()
+    return any(k in s for k in ("429", "quota", "resource_exhausted", "rate limit", "rate_limit"))
+
+
 def _com_tentativas(fn, tentativas=4):
     """Repete a chamada algumas vezes quando o serviço de IA está sobrecarregado (espera 2 s, 4 s e 8 s)."""
     for i in range(tentativas):
         try:
             return fn()
         except Exception as e:
-            if i == tentativas - 1 or not _e_sobrecarga(e):
+            if i == tentativas - 1 or _e_cota(e) or not _e_sobrecarga(e):
                 raise
             st.toast(
                 f"O serviço de IA está sobrecarregado. Tentando de novo ({i + 2} de {tentativas})..."
@@ -1356,7 +1362,35 @@ UNIDADES_EXTENSO = {
 }
 
 
+def _romano_para_int(s):
+    if not re.fullmatch(r"^(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$", s):
+        return None
+    valores = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+    total = 0
+    for i, letra in enumerate(s):
+        valor = valores[letra]
+        total += -valor if i + 1 < len(s) and valor < valores[s[i + 1]] else valor
+    return total
+
+
+def _romano_para_fala(num, ordinal=False):
+    ordinais = {1: "primeiro", 2: "segundo", 3: "terceiro", 4: "quarto", 5: "quinto", 6: "sexto", 7: "sétimo", 8: "oitavo", 9: "nono", 10: "décimo"}
+    return ordinais.get(num, str(num)) if ordinal else str(num)
+
+
 def preparar_para_fala(texto, pronuncia=True):
+    palavras_estruturais = r"Artigo|Art\.|Capítulo|Cap\.|Seção|Subseção|Título|Livro|Inciso|Parágrafo|Item|Anexo|Parte|Fase|Etapa|Nível|Grau|Classe|Tipo|Século"
+    texto = re.sub(
+        rf"(?i)\b({palavras_estruturais})\s+([MDCLXVI]+)\b",
+        lambda m: m.group(1) + " " + _romano_para_fala(_romano_para_int(m.group(2)), ordinal=True)
+        if _romano_para_int(m.group(2)) is not None else m.group(0),
+        texto,
+    )
+    texto = re.sub(
+        r"\b[MDCLXVI]{2,}\b",
+        lambda m: str(_romano_para_int(m.group(0))) if _romano_para_int(m.group(0)) is not None else m.group(0),
+        texto,
+    )
     simbolos_unidade = sorted(UNIDADES_EXTENSO, key=len, reverse=True)
     padrao_unidade = "|".join(re.escape(s) for s in simbolos_unidade)
     frases_extenso = set(UNIDADES_EXTENSO.values()) | {
@@ -2038,22 +2072,27 @@ def botoes_rolagem_rapida():
           }
           #jarvis-quick-scroll {
             position: fixed;
-            right: 18px;
-            bottom: 6.5rem;
+            left: 50%;
+            right: auto;
+            transform: translateX(-50%);
+            bottom: calc(env(safe-area-inset-bottom, 0px) + 11.5rem);
             z-index: 999999;
             display: flex;
-            gap: 6px;
+            gap: 8px;
           }
           #jarvis-quick-scroll a {
-            border: 1px solid #64748b;
-            border-radius: 8px;
-            padding: 7px 10px;
-            background: #111827;
-            color: #ffffff !important;
+            width: 36px;
+            height: 36px;
+            border-radius: 9999px;
+            padding: 0;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+            color: #e2e8f0 !important;
             text-decoration: none !important;
-            font-size: 13px;
+            font-size: 0;
             font-family: system-ui, sans-serif;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -2062,26 +2101,13 @@ def botoes_rolagem_rapida():
             background: #1f2937;
             border-color: #94a3b8;
           }
-          @media (max-width: 600px) {
-            #jarvis-quick-scroll {
-              right: 8px;
-              bottom: calc(env(safe-area-inset-bottom, 0px) + 7.5rem);
-              gap: 4px;
-            }
-            #jarvis-quick-scroll a {
-              width: 40px;
-              height: 40px;
-              padding: 0;
-              font-size: 0;
-            }
-            #jarvis-quick-scroll a[href="#topo"]::after {
-              content: "↑";
-              font-size: 20px;
-            }
-            #jarvis-quick-scroll a[href="#fim"]::after {
-              content: "↓";
-              font-size: 20px;
-            }
+          #jarvis-quick-scroll a[href="#topo"]::after {
+            content: "↑";
+            font-size: 16px;
+          }
+          #jarvis-quick-scroll a[href="#fim"]::after {
+            content: "↓";
+            font-size: 16px;
           }
         </style>
         <div id="jarvis-quick-scroll">
@@ -2091,6 +2117,17 @@ def botoes_rolagem_rapida():
         """,
       unsafe_allow_html=True,
   )
+  _html("""<script>
+  setInterval(() => {
+    const el = window.parent.document.getElementById('jarvis-quick-scroll');
+    const inp = window.parent.document.querySelector('[data-testid=\"stChatInput\"]');
+    if (el && inp) {
+      const topo = inp.getBoundingClientRect().top;
+      const h = window.parent.innerHeight || window.innerHeight;
+      el.style.bottom = Math.max(110, h - topo + 12) + 'px';
+    }
+  }, 400);
+  </script>""")
 
 
 def tocar_com_grafico(
@@ -3843,7 +3880,7 @@ def responder_gemini(pergunta, api_key, modelo, n_gemini):
             return resposta, None
         except Exception as e:
             erro = e
-            if not _e_sobrecarga(e) or indice == len(modelos) - 1:
+            if not (_e_sobrecarga(e) or _e_cota(e)) or indice == len(modelos) - 1:
                 break
             st.toast(
                 f"{candidato} indisponivel ou sem cota. Tentando {modelos[indice + 1]}..."
@@ -3999,8 +4036,6 @@ cfg = st.session_state.cfg
 for _k, _v in PADROES_CFG.items():
     cfg.setdefault(_k, _v)
 if cfg.get("modelo_gemini") in ("gemini-2.5-flash-lite", "gemini-2.5-flash"):
-    cfg["modelo_gemini"] = MODELO_GEMINI_PADRAO
-elif cfg.get("modelo_gemini") == "gemini-3.5-flash-lite":
     cfg["modelo_gemini"] = MODELO_GEMINI_PADRAO
 cfg["modelos_gemini"] = "\n".join(
     (
