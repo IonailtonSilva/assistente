@@ -2096,6 +2096,7 @@ def botoes_rolagem_rapida():
             z-index: 2147483647 !important;
             display: flex;
             gap: 8px;
+            transition: bottom 0.25s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s ease, box-shadow 0.2s ease, opacity 0.2s ease !important;
           }
           #jarvis-quick-scroll a {
             width: 36px;
@@ -2113,10 +2114,39 @@ def botoes_rolagem_rapida():
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            transition: transform 0.18s ease, box-shadow 0.2s ease, opacity 0.2s ease !important;
           }
           #jarvis-quick-scroll a:hover {
             background: #1f2937;
             border-color: #94a3b8;
+            transform: translateY(-3px) scale(1.06) !important;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+          }
+          #jarvis-quick-scroll a:active {
+            transform: translateY(0) scale(0.95) !important;
+          }
+          #jarvis-quick-scroll a::after {
+            transition: transform 0.18s ease !important;
+          }
+          #jarvis-quick-scroll a[href="#topo"]:hover::after {
+            transform: translateY(-2px);
+          }
+          #jarvis-quick-scroll a[href="#fim"]:hover::after {
+            transform: translateY(2px);
+          }
+          @media (prefers-reduced-motion: reduce) {
+            #jarvis-quick-scroll,
+            #jarvis-quick-scroll a,
+            #jarvis-quick-scroll a::after {
+              transition: none !important;
+              animation: none !important;
+            }
+            #jarvis-quick-scroll a:hover,
+            #jarvis-quick-scroll a:active,
+            #jarvis-quick-scroll a[href="#topo"]:hover::after,
+            #jarvis-quick-scroll a[href="#fim"]:hover::after {
+              transform: none !important;
+            }
           }
           #jarvis-quick-scroll a[href="#topo"]::after {
             content: "↑";
