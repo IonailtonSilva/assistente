@@ -2084,6 +2084,16 @@ def botoes_rolagem_rapida():
       """
         <div id="fim"></div>
         <style>
+          @keyframes jarvis-nav-breathe {
+            0%, 100% {
+              transform: scale(1);
+              box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            }
+            50% {
+              transform: scale(1.08);
+              box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+            }
+          }
           html, body, [data-testid="stMain"], [data-testid="stAppViewContainer"] {
             scroll-behavior: smooth;
           }
@@ -2096,7 +2106,7 @@ def botoes_rolagem_rapida():
             z-index: 2147483647 !important;
             display: flex;
             gap: 8px;
-            transition: bottom 0.25s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s ease, box-shadow 0.2s ease, opacity 0.2s ease !important;
+            transition: bottom 0.3s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s ease, box-shadow 0.2s ease !important;
           }
           #jarvis-quick-scroll a {
             width: 36px;
@@ -2115,15 +2125,21 @@ def botoes_rolagem_rapida():
             align-items: center;
             justify-content: center;
             transition: transform 0.18s ease, box-shadow 0.2s ease, opacity 0.2s ease !important;
+            animation: jarvis-nav-breathe 2.4s ease-in-out infinite;
+          }
+          #jarvis-quick-scroll a[href="#fim"] {
+            animation-delay: 0.4s;
           }
           #jarvis-quick-scroll a:hover {
             background: #1f2937;
             border-color: #94a3b8;
-            transform: translateY(-3px) scale(1.06) !important;
+            animation-play-state: paused;
+            transform: scale(1.14) !important;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
           }
           #jarvis-quick-scroll a:active {
-            transform: translateY(0) scale(0.95) !important;
+            animation-play-state: paused;
+            transform: scale(0.94) !important;
           }
           #jarvis-quick-scroll a::after {
             transition: transform 0.18s ease !important;
