@@ -3594,10 +3594,18 @@ def _indice_busca():
         return None
     with eng.connect() as c:
         linhas = c.execute(
-            sql_text("SELECT nome, pagina, texto FROM biblioteca_chunks")
+            sql_text("SELECT id, nome, pagina, texto FROM biblioteca_chunks")
         ).fetchall()
     if not linhas:
         return None
+    linhas = sorted(
+        linhas,
+        key=lambda l: (
+            l[1],
+            -1 if l[2] is None else l[2],
+            int(str(l[0]).rsplit("-", 1)[-1]) if str(l[0]).rsplit("-", 1)[-1].isdigit() else 0,
+        ),
+    )
     from sklearn.feature_extraction.text import TfidfVectorizer
 
     vec = TfidfVectorizer(
@@ -3609,8 +3617,8 @@ def _indice_busca():
     )
     return (
         vec,
-        vec.fit_transform([l[2] for l in linhas]),
-        [(l[0], l[1], l[2]) for l in linhas],
+        vec.fit_transform([l[3] for l in linhas]),
+        [(l[1], l[2], l[3]) for l in linhas],
     )
 
 
@@ -3707,7 +3715,18 @@ def buscar_citacao_literal(consulta):
         tipo_re = r"Art(?:igo)?\.?" if tipo.lower().startswith("art") else r"Cap[ií]tulo"
         cabecalho_re = re.compile(rf"(?im)^\s*{tipo_re}\s+{re.escape(numero)}\b")
     proximo_re = re.compile(r"(?im)^\s*(?:Art(?:igo)?\.?|Cap[ií]tulo)\s+(?:\d+|[IVXLCDM]+)\b")
+    documentos = {}
     for nome, pagina, bruto in meta:
+        documentos.setdefault((nome, pagina), []).append(bruto)
+    for (nome, pagina), chunks in documentos.items():
+        bruto = chunks[0]
+        for proximo in chunks[1:]:
+            max_overlap = min(300, len(bruto), len(proximo))
+            overlap = next(
+                (n for n in range(max_overlap, 0, -1) if bruto[-n:] == proximo[:n]),
+                0,
+            )
+            bruto += proximo[overlap:] if overlap else "\n" + proximo
         if referencia:
             encontrado = cabecalho_re.search(bruto)
             if not encontrado:
