@@ -1452,6 +1452,12 @@ audio.src = 'data:audio/mpeg;base64,' + TRECHOS[0];
 const VISIVEL = __VISIVEL__;
 const MAPA = __MAPA__;  // para cada parte da narração: [bloco, início, fim] do texto na tela
 const MARCOS = __MARCOS__;
+const FALA_ID = '__FALA_ID__';
+try {
+  const filasAnteriores = window.parent._jarvisFilas || {};
+  window.parent._jarvisFalaAtual = FALA_ID;
+  window.parent._jarvisFilas = FALA_ID ? {[FALA_ID]: (filasAnteriores[FALA_ID] || [])} : {};
+} catch (e) {}
 const NBLOCOS = __NBLOCOS__;
 const JUSTIFICAR = __JUSTIFICAR__;
 const LEITURA = '__LEITURA__';  // 'nao' | 'botao' | 'auto'
@@ -1540,15 +1546,23 @@ function finalizar() {
   avisarObj({jarvis: 'fim'});
   setTimeout(() => avisar('retomar'), 1500);  // espera o eco da sala terminar
 }
-function tocarTrecho(i) { idx = i; audio.src = 'data:audio/mpeg;base64,' + TRECHOS[i]; audio.play().catch(() => {}); }
-audio.addEventListener('ended', () => {
-  if (idx + 1 < TRECHOS.length) { tocarTrecho(idx + 1); return; }
-  if (!completo) { esperando = true; return; }  // as próximas partes ainda estão sendo geradas
-  finalizar();
-});
-window.addEventListener('message', (e) => {
-  const d = e.data || {};
-  if (d.jarvis !== 'trechos' || !Number.isInteger(d.ini) || d.ini < TRECHOS.length) return;
+function tocarTrecho(i) {
+  idx = i;
+  audio.pause();
+  const pronto = () => {
+    audio.removeEventListener('canplay', pronto);
+    audio.play().then(() => { bplay.style.display = 'none'; }).catch(() => {
+      bplay.textContent = '🔊 Toque para continuar';
+      bplay.style.display = 'block';
+    });
+  };
+  audio.addEventListener('canplay', pronto, {once: true});
+  audio.src = 'data:audio/mpeg;base64,' + TRECHOS[i];
+  audio.load();
+}
+function processarLote(d) {
+  if (!d || d.jarvis !== 'trechos' || (d.fala_id && d.fala_id !== FALA_ID) || !Number.isInteger(d.ini)) return;
+  if (d.ini < TRECHOS.length) return;
   FILA_TRECHOS.set(d.ini, d);
   while (FILA_TRECHOS.has(TRECHOS.length)) {
     const lote = FILA_TRECHOS.get(TRECHOS.length);
@@ -1556,12 +1570,28 @@ window.addEventListener('message', (e) => {
     (lote.itens || []).forEach((b) => TRECHOS.push(b));
     if (lote.marcos) MARCOS.push(...lote.marcos);
     if (lote.fim) completo = true;
-    if (esperando) {
-      if (idx + 1 < TRECHOS.length) { esperando = false; tocarTrecho(idx + 1); }
-      else if (completo) { esperando = false; finalizar(); }
-    }
   }
+  if (esperando) {
+    if (idx + 1 < TRECHOS.length) { esperando = false; tocarTrecho(idx + 1); }
+    else if (completo) { esperando = false; finalizar(); }
+  }
+}
+function drenarFila() {
+  try {
+    const filas = window.parent._jarvisFilas || {};
+    for (const id of Object.keys(filas)) if (id !== FALA_ID) delete filas[id];
+    const lista = filas[FALA_ID] || [];
+    while (lista.length) processarLote(lista.shift());
+  } catch (e) {}
+}
+audio.addEventListener('ended', () => {
+  drenarFila();
+  if (idx + 1 < TRECHOS.length) { tocarTrecho(idx + 1); return; }
+  if (!completo) { esperando = true; return; }
+  finalizar();
 });
+window.addEventListener('message', (e) => processarLote(e.data || {}));
+setInterval(drenarFila, 150);
 
 setInterval(() => { if (!audio.paused || esperando) avisarObj({jarvis: 'tocando'}); }, 1000);
 
@@ -1916,6 +1946,7 @@ def tocar_com_grafico(
     nblocos=1,
     justificar=True,
     marcos=None,
+    fala_id="",
 ):
   """Toca o áudio no player da página (com a senoide, se visivel=True)."""
   pagina = (
@@ -1944,6 +1975,7 @@ def tocar_com_grafico(
       .replace("__MAPA__", json.dumps(mapa or []))
       .replace("__NBLOCOS__", str(nblocos))
       .replace("__MARCOS__", json.dumps(marcos or []))
+      .replace("__FALA_ID__", fala_id)
   )
   _html(pagina)
 
@@ -2224,7 +2256,7 @@ def partes_com_mapa(texto, limite=20000):
   return partes, mapa, len(blocos)
 
 
-def enviar_trechos(audios, ini, fim=False, marcos=None):
+def enviar_trechos(audios, ini, fim=False, marcos=None, fala_id=""):
   """Envia as partes seguintes do áudio + marcos para o player, insistindo até o iframe estar pronto."""
   payload = json.dumps({
       "jarvis": "trechos",
@@ -2232,10 +2264,14 @@ def enviar_trechos(audios, ini, fim=False, marcos=None):
       "itens": [base64.b64encode(b).decode() for b in audios],
       "marcos": marcos or [],
       "fim": fim,
+      "fala_id": fala_id,
   })
   _html(f"""<script>
       (function() {{
         const msg = {payload};
+        window.parent._jarvisFilas = window.parent._jarvisFilas || {{}};
+        const lista = window.parent._jarvisFilas[msg.fala_id] = window.parent._jarvisFilas[msg.fala_id] || [];
+        lista.push(msg);
         let tentativas = 0;
         function disparar() {{
           for (const f of window.parent.frames) {{
@@ -2258,6 +2294,7 @@ def tocar_texto(texto):
       st.session_state.ultimo_falado = " ".join(partes)
       primeiros = sintetizar_varias(partes[:2], voz, vel)
       marcos_iniciais = [_MARCOS_TTS.get(p, []) for p in partes[:2]]
+    fala_id = uuid.uuid4().hex
     tocar_com_grafico(
         primeiros,
         grafico_cheio,
@@ -2270,6 +2307,7 @@ def tocar_texto(texto):
         nblocos=nblocos,
         justificar=cfg["justificar"],
         marcos=marcos_iniciais,
+        fala_id=fala_id,
     )
     ESTADO_RUN["tocando"] = True
     if len(partes) > 2:
@@ -2280,10 +2318,10 @@ def tocar_texto(texto):
           lote = partes[inicio:fim_lote]
           audios_lote = sintetizar_varias(lote, voz, vel)
           marcos_lote = [_MARCOS_TTS.get(p, []) for p in lote]
-          enviar_trechos(audios_lote, inicio, fim_lote == len(partes), marcos_lote)
+          enviar_trechos(audios_lote, inicio, fim_lote == len(partes), marcos_lote, fala_id=fala_id)
           inicio = fim_lote
         except Exception:
-          enviar_trechos([], inicio, True, [])
+          enviar_trechos([], inicio, True, [], fala_id=fala_id)
           break
   except Exception as e:
     st.warning(f"Não consegui gerar a voz: {e}")
