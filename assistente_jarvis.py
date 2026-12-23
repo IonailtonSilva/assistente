@@ -35,6 +35,11 @@ import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+try:  # geração de imagens Hugging Face é opcional
+    import requests
+except ImportError:
+    requests = None
+
 _MARCOS_TTS = {}
 
 try:  # banco de dados do histórico (SQLite local ou Postgres externo)
@@ -3932,6 +3937,41 @@ def gerar_imagem_resposta(pergunta, resposta):
     return base64.b64decode(dados)
 
 
+def gerar_imagem_hf(prompt, largura=1024, altura=1024, timeout=60):
+    """Gera uma imagem pela API de inferência do Hugging Face."""
+    token = obter_chave("HF_TOKEN")
+    if not token:
+        raise RuntimeError("Configure HF_TOKEN nos Secrets do Streamlit para gerar ilustrações.")
+    if requests is None:
+        raise RuntimeError("O pacote requests não está instalado; instale-o para usar a geração Hugging Face.")
+    modelos = (
+        "black-forest-labs/FLUX.1-schnell",
+        "stabilityai/stable-diffusion-3.5-large",
+        "stabilityai/stable-diffusion-xl-base-1.0",
+    )
+    erros = []
+    for modelo in modelos:
+        try:
+            response = requests.post(
+                f"https://router.huggingface.co/hf-inference/models/{modelo}",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"inputs": prompt},
+                timeout=timeout,
+            )
+        except requests.RequestException as e:
+            erros.append(f"{modelo}: {e}")
+            continue
+        if response.status_code == 200 and response.headers.get("Content-Type", "").lower().startswith("image/"):
+            return response.content, modelo
+        if response.status_code in (401, 403):
+            raise RuntimeError("HF_TOKEN inválido ou sem permissão para inferência no Hugging Face.")
+        if response.status_code in (404, 429, 503):
+            erros.append(f"{modelo}: HTTP {response.status_code}")
+            continue
+        erros.append(f"{modelo}: HTTP {response.status_code} — {response.text[:300]}")
+    raise RuntimeError("Nenhum modelo Hugging Face conseguiu gerar a imagem. " + "; ".join(erros))
+
+
 # ===============================================================
 # INTERFACE STREAMLIT
 # ===============================================================
@@ -4409,26 +4449,27 @@ votos = _fb_conversa(st.session_state.get("conv_id")) if create_engine else {}
 
 
 def controlar_imagem_resposta(pergunta, resposta, identificador):
-    assinatura = hashlib.sha256(f"{pergunta}\0{resposta}".encode("utf-8")).hexdigest()[
-        :20
-    ]
+    assinatura = hashlib.sha256(f"{pergunta}\0{resposta}".encode("utf-8")).hexdigest()[:20]
     imagens = st.session_state.imagens_geradas
-    if st.button(
-        "\U0001f5bc\ufe0f Gerar ilustra\u00e7\u00e3o",
-        key=f"imagem_{identificador}_{assinatura}",
-    ):
-        with st.spinner("Gerando uma ilustra\u00e7\u00e3o com o Gemini..."):
+    if st.button("\U0001f5bc\ufe0f Gerar ilustra\u00e7\u00e3o", key=f"imagem_{identificador}_{assinatura}"):
+        prompt_ilustracao = (
+            "Create one clear educational engineering or physics illustration based on this text. "
+            "Keep it conceptual, do not invent measurements, and avoid text, labels, numbers, or equations.\n\n"
+            f"{pergunta[:1800]}\n{resposta[:3500]}"
+        )
+        with st.spinner("Gerando ilustra\u00e7\u00e3o..."):
             try:
-                imagens[assinatura] = gerar_imagem_resposta(pergunta, resposta)
+                imagens[assinatura] = gerar_imagem_hf(prompt_ilustracao)
             except Exception as e:
                 st.error(f"N\u00e3o consegui gerar a imagem: {str(e)[:700]}")
     if assinatura in imagens:
-        st.image(
-            imagens[assinatura],
-            caption="Ilustra\u00e7\u00e3o conceitual gerada por IA; confira detalhes t\u00e9cnicos no texto.",
-            use_container_width=True,
+        bytes_img, modelo_usado = imagens[assinatura]
+        st.image(bytes_img, caption=f"Ilustra\u00e7\u00e3o gerada ({modelo_usado})", use_container_width=True)
+        st.download_button(
+            "Baixar ilustra\u00e7\u00e3o (PNG)", bytes_img,
+            file_name=f"ilustracao_{assinatura}.png", mime="image/png",
+            key=f"baixar_imagem_{identificador}_{assinatura}",
         )
-
 
 for i, (papel, texto) in enumerate(st.session_state.chat):
     with st.chat_message(papel):
