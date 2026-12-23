@@ -3937,39 +3937,42 @@ def gerar_imagem_resposta(pergunta, resposta):
     return base64.b64decode(dados)
 
 
-def gerar_imagem_hf(prompt, largura=1024, altura=1024, timeout=60):
-    """Gera uma imagem pela API de inferência do Hugging Face."""
-    token = obter_chave("HF_TOKEN")
-    if not token:
-        raise RuntimeError("Configure HF_TOKEN nos Secrets do Streamlit para gerar ilustrações.")
+def criar_prompt_ilustracao(texto_resposta):
+    """Resume a resposta em um prompt visual curto em inglês."""
+    try:
+        ss = st.session_state
+        chave = obter_chave("GEMINI_API_KEY") or ss.cfg.get("chaves", {}).get("Gemini", "")
+        instrucao = (
+            "Turn the following answer into one concise English image-generation prompt, maximum 60 words. "
+            "Describe a clean technical engineering or physics schematic, light background, clear composition, "
+            "and avoid excessive written text in the image. Return only the prompt.\n\n"
+            f"Answer:\n{texto_resposta[:3500]}"
+        )
+        prompt, _ = responder_gemini(
+            instrucao, chave, ss.cfg.get("modelo_gemini", MODELO_GEMINI_PADRAO),
+            len(ss.get("historico_gemini", [])),
+        )
+        prompt = str(prompt).strip()
+        return " ".join(prompt.split()[:60]) or f"Clean technical engineering illustration representing: {texto_resposta[:300]}"
+    except Exception:
+        return f"Clean technical engineering illustration representing: {texto_resposta[:300]}"
+
+
+def gerar_imagem_pollinations(prompt, largura=1024, altura=1024, timeout=60):
+    """Gera uma imagem FLUX pelo endpoint gratuito do Pollinations.ai."""
     if requests is None:
-        raise RuntimeError("O pacote requests não está instalado; instale-o para usar a geração Hugging Face.")
-    modelos = (
-        "black-forest-labs/FLUX.1-schnell",
-        "stabilityai/stable-diffusion-3.5-large",
-        "stabilityai/stable-diffusion-xl-base-1.0",
+        raise RuntimeError("O pacote requests não está instalado; instale-o para gerar ilustrações.")
+    url = (
+        f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt)}"
+        f"?width={largura}&height={altura}&nologo=true&model=flux"
     )
-    erros = []
-    for modelo in modelos:
-        try:
-            response = requests.post(
-                f"https://router.huggingface.co/hf-inference/models/{modelo}",
-                headers={"Authorization": f"Bearer {token}"},
-                json={"inputs": prompt},
-                timeout=timeout,
-            )
-        except requests.RequestException as e:
-            erros.append(f"{modelo}: {e}")
-            continue
-        if response.status_code == 200 and response.headers.get("Content-Type", "").lower().startswith("image/"):
-            return response.content, modelo
-        if response.status_code in (401, 403):
-            raise RuntimeError("HF_TOKEN inválido ou sem permissão para inferência no Hugging Face.")
-        if response.status_code in (404, 429, 503):
-            erros.append(f"{modelo}: HTTP {response.status_code}")
-            continue
-        erros.append(f"{modelo}: HTTP {response.status_code} — {response.text[:300]}")
-    raise RuntimeError("Nenhum modelo Hugging Face conseguiu gerar a imagem. " + "; ".join(erros))
+    try:
+        response = requests.get(url, timeout=timeout)
+    except requests.RequestException as e:
+        raise RuntimeError(f"Falha de rede ao gerar imagem (Pollinations.ai): {e}") from e
+    if response.status_code == 200 and response.headers.get("Content-Type", "").lower().startswith("image/"):
+        return response.content, "Pollinations / FLUX"
+    raise RuntimeError(f"Pollinations.ai retornou HTTP {response.status_code} ao gerar a imagem.")
 
 
 # ===============================================================
@@ -4452,14 +4455,10 @@ def controlar_imagem_resposta(pergunta, resposta, identificador):
     assinatura = hashlib.sha256(f"{pergunta}\0{resposta}".encode("utf-8")).hexdigest()[:20]
     imagens = st.session_state.imagens_geradas
     if st.button("\U0001f5bc\ufe0f Gerar ilustra\u00e7\u00e3o", key=f"imagem_{identificador}_{assinatura}"):
-        prompt_ilustracao = (
-            "Create one clear educational engineering or physics illustration based on this text. "
-            "Keep it conceptual, do not invent measurements, and avoid text, labels, numbers, or equations.\n\n"
-            f"{pergunta[:1800]}\n{resposta[:3500]}"
-        )
+        prompt_visual = criar_prompt_ilustracao(resposta)
         with st.spinner("Gerando ilustra\u00e7\u00e3o..."):
             try:
-                imagens[assinatura] = gerar_imagem_hf(prompt_ilustracao)
+                imagens[assinatura] = gerar_imagem_pollinations(prompt_visual)
             except Exception as e:
                 st.error(f"N\u00e3o consegui gerar a imagem: {str(e)[:700]}")
     if assinatura in imagens:
