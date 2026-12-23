@@ -1247,7 +1247,7 @@ SIMBOLOS = [  # símbolos lidos pelo significado, e não letra por letra
 def _parece_conta(tok):
     """True se o trecho parece número ou variável de uma conta (40, T1, ΔT2, A...)."""
     tok = tok.strip("()[]{},.;:")
-    return bool(re.fullmatch(r"[\d.,]+|[A-Za-zΔ]{1,2}\d*|[A-Za-zΔ]\w?\d", tok))
+    return bool(re.fullmatch(r"[\d.,]+|[A-Za-zΔ]\d*|[A-Za-zΔ]\w?\d", tok))
 
 
 def limpar_simbolos(t):
@@ -1384,11 +1384,24 @@ def _romano_para_fala(num, ordinal=False):
 
 
 def preparar_para_fala(texto, pronuncia=True):
+    # Converte enumerações antes da limpeza de símbolos e dos separadores.
     palavras_estruturais = r"Artigo|Art\.|Capítulo|Cap\.|Seção|Subseção|Título|Livro|Inciso|Parágrafo|Item|Anexo|Parte|Fase|Etapa|Nível|Grau|Classe|Tipo|Século"
     texto = re.sub(
         rf"(?i)\b({palavras_estruturais})\s+([MDCLXVI]+)\b",
         lambda m: m.group(1) + " " + _romano_para_fala(_romano_para_int(m.group(2)), ordinal=True)
         if _romano_para_int(m.group(2)) is not None else m.group(0),
+        texto,
+    )
+    def converter_romano_enum(m):
+        valor = _romano_para_int(m.group(2))
+        if valor is None:
+            return m.group(0)
+        cardinais = {1: "um", 2: "dois", 3: "três", 4: "quatro", 5: "cinco", 6: "seis", 7: "sete", 8: "oito", 9: "nove", 10: "dez"}
+        return m.group(1) + cardinais.get(valor, str(valor))
+
+    texto = re.sub(
+        r"(?m)(^|[:;(]|\s)([MDCLXVI]+)(?=\s*[-\u2013\u2014).,])",
+        converter_romano_enum,
         texto,
     )
     texto = re.sub(
@@ -1452,17 +1465,6 @@ def preparar_para_fala(texto, pronuncia=True):
     for padrao, troca in TROCAS_FALA:
         texto = re.sub(padrao, troca, texto)
     # Incisos/listas romanos em maiúsculas antes de travessão, hífen, parêntese ou ponto.
-    def converter_romano_lista(m):
-        valor = _romano_para_int(m.group(1))
-        if valor is None:
-            return m.group(0)
-        return "um" if valor == 1 else _romano_para_fala(valor)
-
-    texto = re.sub(
-        r"(?<!\w)([MDCLXVI]+)(?=\s*[-–—).])",
-        converter_romano_lista,
-        texto,
-    )
     if pronuncia:
         falado = carregar_pronuncia()
         texto = re.sub(
