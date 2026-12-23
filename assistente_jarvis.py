@@ -1451,6 +1451,18 @@ def preparar_para_fala(texto, pronuncia=True):
     texto = re.sub(r"[*_#`$]", "", texto)
     for padrao, troca in TROCAS_FALA:
         texto = re.sub(padrao, troca, texto)
+    # Incisos/listas romanos em maiúsculas antes de travessão, hífen, parêntese ou ponto.
+    def converter_romano_lista(m):
+        valor = _romano_para_int(m.group(1))
+        if valor is None:
+            return m.group(0)
+        return "um" if valor == 1 else _romano_para_fala(valor)
+
+    texto = re.sub(
+        r"(?<!\w)([MDCLXVI]+)(?=\s*[-–—).])",
+        converter_romano_lista,
+        texto,
+    )
     if pronuncia:
         falado = carregar_pronuncia()
         texto = re.sub(
@@ -2081,7 +2093,7 @@ def botoes_rolagem_rapida():
             right: auto;
             transform: translateX(-50%);
             bottom: calc(env(safe-area-inset-bottom, 0px) + 11.5rem);
-            z-index: 999999;
+            z-index: 2147483647 !important;
             display: flex;
             gap: 8px;
           }
@@ -2123,15 +2135,37 @@ def botoes_rolagem_rapida():
       unsafe_allow_html=True,
   )
   _html("""<script>
-  setInterval(() => {
-    const el = window.parent.document.getElementById('jarvis-quick-scroll');
-    const inp = window.parent.document.querySelector('[data-testid=\"stChatInput\"]');
-    if (el && inp) {
-      const topo = inp.getBoundingClientRect().top;
+  (() => {
+    const doc = window.parent.document;
+    function ajustar() {
+      const el = doc.getElementById('jarvis-quick-scroll');
+      const inp = doc.querySelector('[data-testid=\"stChatInput\"]') || doc.querySelector('.stBottom');
+      if (!el) return;
       const h = window.parent.innerHeight || window.innerHeight;
-      el.style.bottom = Math.max(110, h - topo + 12) + 'px';
+      let topo = inp ? inp.getBoundingClientRect().top : h - 110;
+      for (const frame of doc.querySelectorAll('iframe')) {
+        try {
+          const d = frame.contentDocument;
+          const marca = d && d.getElementById('jarvis-player-marca');
+          const estilo = window.parent.getComputedStyle(frame);
+          const rect = frame.getBoundingClientRect();
+          if (marca && frame.offsetHeight > 0 && estilo.display !== 'none' && estilo.visibility !== 'hidden' && Number(estilo.opacity) > 0 && rect.top < h && rect.bottom > 0) {
+            topo = Math.min(topo, rect.top);
+          }
+        } catch (e) {}
+      }
+      el.style.bottom = Math.max(110, h - topo + 16) + 'px';
     }
-  }, 400);
+    ajustar();
+    window.parent.addEventListener('resize', ajustar);
+    const ro = new ResizeObserver(ajustar);
+    ro.observe(doc.documentElement);
+    const input = doc.querySelector('[data-testid=\"stChatInput\"]') || doc.querySelector('.stBottom');
+    if (input) ro.observe(input);
+    const mo = new MutationObserver(ajustar);
+    mo.observe(doc.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class']});
+    setInterval(ajustar, 400);
+  })();
   </script>""")
 
 
