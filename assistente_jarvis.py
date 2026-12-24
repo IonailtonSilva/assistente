@@ -3851,12 +3851,19 @@ def contexto_biblioteca():
 def buscar_citacao_literal(consulta):
     """Retorna literalmente um artigo ou capítulo encontrado no índice local."""
     pede_literal = re.search(r"\b(?:texto\s+exato|íntegra|literal|transcreva)\b", consulta, re.I)
+    pede_detalhamento = re.search(
+        r"\b(?:detalhe|detalhar|explique|explicar|descreva|descrever|mostre|mostrar)\b",
+        consulta,
+        re.I,
+    )
     referencia = re.search(
         r"\b(Art(?:igo)?\.?|Cap[ií]tulo)\s+([0-9]+[A-Za-zº°-]*|[IVXLCDM]+)\b",
         consulta,
         re.I,
     )
     if not pede_literal and not referencia:
+        return None
+    if referencia and pede_detalhamento and not pede_literal:
         return None
     citacao_pedida = re.search(r'["“]([^"”]{8,})["”]', consulta)
     if not referencia and not citacao_pedida:
