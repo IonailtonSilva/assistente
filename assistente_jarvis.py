@@ -3493,7 +3493,7 @@ def paginas_documento_cache(nome, dados):
     """Extrai páginas com cache validado pelo SHA-256 dos bytes originais."""
     assinatura = hashlib.sha256(dados).hexdigest()
     pasta = Path(__file__).resolve().parent / ".cache_biblioteca"
-    caminho = pasta / (hashlib.sha256(nome.encode("utf-8")).hexdigest() + ".json")
+    caminho = _arquivo_cache_biblioteca(nome)
     try:
         cache = json.loads(caminho.read_text(encoding="utf-8"))
         if cache.get("sha256") == assinatura and cache.get("nome") == nome:
@@ -3511,6 +3511,15 @@ def paginas_documento_cache(nome, dados):
     temporario.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     temporario.replace(caminho)
     return paginas
+
+
+def _arquivo_cache_biblioteca(nome):
+    pasta = Path(__file__).resolve().parent / ".cache_biblioteca"
+    return pasta / (hashlib.sha256(nome.encode("utf-8")).hexdigest() + ".json")
+
+
+def _arquivo_local_biblioteca(nome):
+    return Path(__file__).resolve().parent / "biblioteca" / Path(nome).name
 
 
 def atualizar_cache_biblioteca():
@@ -3557,6 +3566,9 @@ def adicionar_documento(nome, dados):
                 for k, (pag, t) in enumerate(chunks)
             ],
         )
+    arquivo = _arquivo_local_biblioteca(nome)
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    arquivo.write_bytes(dados)
     _indice_busca.clear()
     return len(chunks)
 
@@ -3577,13 +3589,68 @@ def remover_documento(doc_id):
     eng = _db()
     if eng is not None:
         with eng.begin() as c:
+            nome = c.execute(
+                sql_text("SELECT nome FROM biblioteca_docs WHERE id=:d"), {"d": doc_id}
+            ).scalar()
             c.execute(
                 sql_text("DELETE FROM biblioteca_chunks WHERE doc_id=:d"), {"d": doc_id}
             )
             c.execute(
                 sql_text("DELETE FROM biblioteca_docs WHERE id=:d"), {"d": doc_id}
             )
+        if nome:
+            _arquivo_local_biblioteca(nome).unlink(missing_ok=True)
+            _arquivo_cache_biblioteca(nome).unlink(missing_ok=True)
         _indice_busca.clear()
+        st.session_state.trechos_busca = None
+
+
+def _normalizar_busca(texto, com_mapa=False):
+    """Normaliza apenas para comparação e, opcionalmente, mapeia posições ao original."""
+    chars, spans = [], []
+    for i, original in enumerate(texto):
+        decomposicao = unicodedata.normalize("NFD", original)
+        for caractere in decomposicao:
+            if unicodedata.category(caractere) == "Mn":
+                continue
+            if caractere in "º°" and i > 0 and texto[i - 1].isdigit():
+                continue
+            for minusculo in caractere.lower():
+                chars.append(minusculo)
+                spans.append((i, i + 1))
+    compactos, compact_spans = [], []
+    for caractere, span in zip(chars, spans):
+        if caractere.isspace():
+            if compactos and compactos[-1] == " ":
+                compact_spans[-1] = (compact_spans[-1][0], span[1])
+            else:
+                compactos.append(" ")
+                compact_spans.append(span)
+        else:
+            compactos.append(caractere)
+            compact_spans.append(span)
+    base = "".join(compactos).strip()
+    trim = len("".join(compactos)) - len("".join(compactos).lstrip())
+    compact_spans = compact_spans[trim:trim + len(base)]
+    aliases = (
+        (re.compile(r"\bartigo\b|\bart\.(?=\s|$)|\bart(?=\s|$)"), "art"),
+        (re.compile(r"\bcapitulo\b|\bcap\.(?=\s|$)|\bcap(?=\s|$)"), "cap"),
+        (re.compile(r"\binciso\b|\binc\.(?=\s|$)|\binc(?=\s|$)"), "inc"),
+    )
+    for padrao, substituto in aliases:
+        partes, novos_spans, inicio = [], [], 0
+        for match in padrao.finditer(base):
+            partes.append(base[inicio:match.start()])
+            novos_spans.extend(compact_spans[inicio:match.start()])
+            partes.append(substituto)
+            span = (compact_spans[match.start()][0], compact_spans[match.end() - 1][1])
+            novos_spans.extend([span] * len(substituto))
+            inicio = match.end()
+        partes.append(base[inicio:])
+        novos_spans.extend(compact_spans[inicio:])
+        base = "".join(partes)
+        compact_spans = novos_spans
+    return (base, compact_spans) if com_mapa else base
 
 
 @st.cache_resource(show_spinner=False)
@@ -3617,7 +3684,7 @@ def _indice_busca():
     )
     return (
         vec,
-        vec.fit_transform([l[3] for l in linhas]),
+        vec.fit_transform([_normalizar_busca(l[3]) for l in linhas]),
         [(l[1], l[2], l[3]) for l in linhas],
     )
 
@@ -3630,7 +3697,8 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
     if not ind or not consulta.strip():
         return []
     vec, matriz, meta = ind
-    pont = (matriz @ vec.transform([consulta]).T).toarray().ravel()
+    consulta_normalizada = _normalizar_busca(consulta)
+    pont = (matriz @ vec.transform([consulta_normalizada]).T).toarray().ravel()
 
     # Se a pergunta mencionar um nome de arquivo da biblioteca, limita os resultados a ele.
     consulta_norm = f" {_norm(consulta)} "
@@ -3649,7 +3717,7 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
         for i in pont.argsort()[::-1]
         if arquivo_pedido is None or meta[i][0] == arquivo_pedido
     ]
-    return [
+    resultados = [
         {
             "nome": meta[i][0],
             "pagina": meta[i][1],
@@ -3659,6 +3727,12 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
         for i in ordem
         if pont[i] >= minimo
     ][:k]
+    print(
+        f"[biblioteca] query={consulta_normalizada!r}; "
+        f"arquivos={[t['nome'] for t in resultados]!r}; "
+        f"trechos={[t['texto'][:200] for t in resultados]!r}"
+    )
+    return resultados
 
 
 def _rotulo_fonte(t):
@@ -3691,33 +3765,26 @@ def contexto_biblioteca():
 
 
 def buscar_citacao_literal(consulta):
-    """Retorna literalmente um artigo ou capítulo encontrado no índice local."""
-    pede_literal = re.search(r"\b(?:texto\s+exato|íntegra|literal|transcreva)\b", consulta, re.I)
-    referencia = re.search(
-        r"\b(Art(?:igo)?\.?|Cap[ií]tulo)\s+([0-9]+[A-Za-zº°-]*|[IVXLCDM]+)\b",
-        consulta,
-        re.I,
-    )
-    if not pede_literal and not referencia:
-        return None
+    """Busca e retorna o original literal de artigo, capítulo ou citação."""
+    consulta_normalizada = _normalizar_busca(consulta)
+    pede_literal = re.search(r"\b(?:texto\s+exato|integra|literal|transcreva)\b", consulta_normalizada)
+    referencia = re.search(r"\b(art|cap)\s+([0-9]+[a-z-]*|[ivxlcdm]+)\b", consulta_normalizada)
     citacao_pedida = re.search(r'["“]([^"”]{8,})["”]', consulta)
-    if not referencia and not citacao_pedida:
+    if not referencia and not (pede_literal and citacao_pedida):
         return None
     try:
         indice = _indice_busca()
     except Exception:
-        return None
+        indice = None
     if not indice:
+        print(f"[biblioteca literal] query={consulta_normalizada!r}; arquivos=[]; trecho=''")
         return None
     _, _, meta = indice
-    if referencia:
-        tipo, numero = referencia.groups()
-        tipo_re = r"Art(?:igo)?\.?" if tipo.lower().startswith("art") else r"Cap[ií]tulo"
-        cabecalho_re = re.compile(rf"(?im)^\s*{tipo_re}\s+{re.escape(numero)}\b")
-    proximo_re = re.compile(r"(?im)^\s*(?:Art(?:igo)?\.?|Cap[ií]tulo)\s+(?:\d+|[IVXLCDM]+)\b")
     documentos = {}
     for nome, pagina, bruto in meta:
         documentos.setdefault((nome, pagina), []).append(bruto)
+    proximo_re = re.compile(r"(?<!\w)(?:art|cap)\s+(?:\d+|[ivxlcdm]+)\b")
+    matches = []
     for (nome, pagina), chunks in documentos.items():
         bruto = chunks[0]
         for proximo in chunks[1:]:
@@ -3727,24 +3794,45 @@ def buscar_citacao_literal(consulta):
                 0,
             )
             bruto += proximo[overlap:] if overlap else "\n" + proximo
+        normalizado, mapa = _normalizar_busca(bruto, com_mapa=True)
+        inicio_norm = fim_norm = None
         if referencia:
-            encontrado = cabecalho_re.search(bruto)
+            tipo, numero = referencia.groups()
+            cabecalho_re = re.compile(rf"(?<!\w){re.escape(tipo)}\s+{re.escape(numero)}\b")
+            encontrado = cabecalho_re.search(normalizado)
             if not encontrado:
                 continue
-            fim = proximo_re.search(bruto, encontrado.end())
-            trecho = bruto[encontrado.start():fim.start() if fim else len(bruto)].strip()
+            inicio_norm = encontrado.start()
+            fim_norm = proximo_re.search(normalizado, encontrado.end())
+            fim_norm = fim_norm.start() if fim_norm else None
+            inicio_original = mapa[inicio_norm][0]
+            fim_original = mapa[fim_norm][0] if fim_norm is not None else min(len(bruto), inicio_original + 1500)
+            trecho = bruto[inicio_original:fim_original].strip()
         else:
-            trecho_pedido = citacao_pedida.group(1)
-            inicio = bruto.find(trecho_pedido)
-            if inicio < 0:
+            frase_normalizada = _normalizar_busca(citacao_pedida.group(1))
+            inicio_norm = normalizado.find(frase_normalizada)
+            if inicio_norm < 0:
                 continue
-            trecho = bruto[inicio:inicio + len(trecho_pedido)]
+            fim_norm = inicio_norm + len(frase_normalizada) - 1
+            inicio_original = mapa[inicio_norm][0]
+            fim_original = mapa[fim_norm][1]
+            trecho = bruto[inicio_original:fim_original]
         if trecho:
-            return {"nome": nome, "pagina": pagina, "texto": trecho, "score": 1.0}
+            matches.append({"nome": nome, "pagina": pagina, "texto": trecho, "score": 1.0})
+    if matches:
+        match = matches[0]
+        print(
+            f"[biblioteca literal] query={consulta_normalizada!r}; "
+            f"arquivos={[m['nome'] for m in matches]!r}; trecho={match['texto'][:200]!r}"
+        )
+        return match
+    print(f"[biblioteca literal] query={consulta_normalizada!r}; arquivos=[]; trecho=''")
     return None
 
 def _cb_remover_doc(doc_id):
     remover_documento(doc_id)
+    st.toast("Arquivo removido da biblioteca.")
+    st.rerun()
 
 
 # ===============================================================
@@ -4539,11 +4627,11 @@ with st.sidebar:
                     f"{len(docs)} documento(s) na biblioteca. Busca por palavras-chave: use os termos que aparecem nos documentos."
                 )
                 for d_id, d_nome, d_n, d_tam in docs:
-                    e1, e2 = st.columns([6, 1])
+                    e1, e2 = st.columns([0.82, 0.18])
                     e1.caption(f"{d_nome} · {d_n} trechos · {d_tam // 1024} KB")
                     e2.button(
                         "🗑️",
-                        key=f"rm_{d_id}",
+                        key=f"del_{d_id}",
                         on_click=_cb_remover_doc,
                         args=(d_id,),
                         help="Remover da biblioteca",
