@@ -1172,7 +1172,7 @@ NOMES_GREGOS = {
     chr(0x03BE): "ksi",
     chr(0x03BF): "omicron",
     chr(0x03C0): "pi",
-    chr(0x03C1): "rhô",
+    chr(0x03C1): "rô",
     chr(0x03C2): "sigma",
     chr(0x03C3): "sigma",
     chr(0x03C4): "tau",
@@ -1385,30 +1385,30 @@ def _romano_para_fala(num, ordinal=False):
     return ordinais.get(num, str(num)) if ordinal else str(num)
 
 
+PRONUNCIAS_TECNICAS = {
+    "nusselt": "Nússelt",
+    "reynolds": "Rêinolds",
+    "prandtl": "Prándtol",
+    "grashof": "Gráshof",
+    "rayleigh": "Rêilei",
+    "biot": "Biô",
+    "fourier": "Furriê",
+    "navier-stokes": "Naviê-Stouks",
+    "bernoulli": "Bernuli",
+}
+
+
 def preparar_para_fala(texto, pronuncia=True):
-    # Converte enumerações antes da limpeza de símbolos e dos separadores.
-    palavras_estruturais = r"Artigo|Art\.|Capítulo|Cap\.|Seção|Subseção|Título|Livro|Inciso|Parágrafo|Item|Anexo|Parte|Fase|Etapa|Nível|Grau|Classe|Tipo|Século"
+    # Converte romanos exclusivamente depois de marcadores estruturais explícitos.
+    palavras_estruturais = (
+        r"cap[íi]tulo|se[çc][ãa]o|artigo|art\.|inciso|item|anexo|t[íi]tulo|livro|"
+        r"parte|tabela|figura|quadro|ap[êe]ndice|s[ée]culo|n[íi]vel|tipo|grupo|"
+        r"classe|lei|decreto|norma"
+    )
     texto = re.sub(
         rf"(?i)\b({palavras_estruturais})\s+([MDCLXVI]+)\b",
         lambda m: m.group(1) + " " + _romano_para_fala(_romano_para_int(m.group(2)), ordinal=True)
         if _romano_para_int(m.group(2)) is not None else m.group(0),
-        texto,
-    )
-    def converter_romano_enum(m):
-        valor = _romano_para_int(m.group(2))
-        if valor is None:
-            return m.group(0)
-        cardinais = {1: "um", 2: "dois", 3: "três", 4: "quatro", 5: "cinco", 6: "seis", 7: "sete", 8: "oito", 9: "nove", 10: "dez"}
-        return m.group(1) + cardinais.get(valor, str(valor))
-
-    texto = re.sub(
-        r"(?m)(^|[:;(]|\s)([MDCLXVI]+)(?=\s*[-\u2013\u2014).,])",
-        converter_romano_enum,
-        texto,
-    )
-    texto = re.sub(
-        r"\b[MDCLXVI]{2,}\b",
-        lambda m: str(_romano_para_int(m.group(0))) if _romano_para_int(m.group(0)) is not None else m.group(0),
         texto,
     )
     simbolos_unidade = sorted(UNIDADES_EXTENSO, key=len, reverse=True)
@@ -1466,7 +1466,19 @@ def preparar_para_fala(texto, pronuncia=True):
     texto = re.sub(r"[*_#`$]", "", texto)
     for padrao, troca in TROCAS_FALA:
         texto = re.sub(padrao, troca, texto)
-    # Incisos/listas romanos em maiúsculas antes de travessão, hífen, parêntese ou ponto.
+    texto = re.sub(
+        r"\b(rô|mi|nu|re|pr|delta|alfa|beta|gama|teta|fi|ômega)(\s*,\s*|\s+)\1\b",
+        r"\1",
+        texto,
+        flags=re.IGNORECASE,
+    )
+    for termo, pronuncia_fonetica in PRONUNCIAS_TECNICAS.items():
+        texto = re.sub(
+            rf"\b{re.escape(termo)}\b",
+            pronuncia_fonetica,
+            texto,
+            flags=re.IGNORECASE,
+        )
     if pronuncia:
         falado = carregar_pronuncia()
         texto = re.sub(
@@ -2298,7 +2310,7 @@ LATEX_PALAVRAS = {
     "log": " logaritmo de ",
     "pi": " pi ",
     "eta": " eta ",
-    "rho": " rhôô ",
+    "rho": " rô ",
     "mu": " mi ",
     "sigma": " sigma ",
     "theta": " téta ",
