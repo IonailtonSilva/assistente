@@ -3549,7 +3549,7 @@ def _indice_busca():
         return None
     with eng.connect() as c:
         linhas = c.execute(
-            sql_text("SELECT nome, pagina, texto FROM biblioteca_chunks")
+            sql_text("SELECT nome, pagina, texto FROM biblioteca_chunks ORDER BY nome, pagina, id")
         ).fetchall()
     if not linhas:
         return None
@@ -3569,6 +3569,47 @@ def _indice_busca():
     )
 
 
+def _chunk_parece_sumario(texto):
+    normalizado = _norm(texto)
+    linhas = [linha.strip() for linha in str(texto).splitlines() if linha.strip()]
+    pontilhados = len(re.findall(r"(?:\.{3,}|(?:\.\s*){4,})", texto))
+    paginadas = sum(
+        len(linha) <= 120 and bool(re.search(r"\b\d{1,4}\s*$", linha))
+        for linha in linhas
+    )
+    rotulo = bool(re.search(r"\b(?:sumario|indice|conteudo)\b", normalizado))
+    return pontilhados >= 2 or paginadas >= 4 or (rotulo and paginadas >= 2)
+
+
+def _documento_da_consulta(consulta, nomes):
+    consulta_norm = f" {_norm(consulta)} "
+    exato = next(
+        (
+            nome for nome in sorted(set(nomes), key=len, reverse=True)
+            if len(_norm(Path(nome).stem).strip()) >= 4
+            and f" {_norm(Path(nome).stem).strip()} " in consulta_norm
+        ),
+        None,
+    )
+    if exato:
+        return exato
+    genericos = {"regulamento", "documento", "arquivo", "pdf", "manual", "livro", "de", "da", "do", "dos", "das", "e"}
+    consulta_tokens = {
+        token for token in re.findall(r"[a-z0-9]+", consulta_norm)
+        if len(token) >= 4 and token not in genericos and not token.isdigit()
+    }
+    pontuacoes = {
+        nome: len(
+            consulta_tokens
+            & set(re.findall(r"[a-z0-9]+", _norm(Path(nome).stem)))
+        )
+        for nome in set(nomes)
+    }
+    melhor = max(pontuacoes.values(), default=0)
+    candidatos = [nome for nome, pontos in pontuacoes.items() if pontos == melhor and pontos > 0]
+    return candidatos[0] if len(candidatos) == 1 else None
+
+
 def buscar_trechos(consulta, k=5, minimo=0.12):
     try:
         ind = _indice_busca()
@@ -3579,33 +3620,70 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
     vec, matriz, meta = ind
     pont = (matriz @ vec.transform([consulta]).T).toarray().ravel()
 
-    # Se a pergunta mencionar um nome de arquivo da biblioteca, limita os resultados a ele.
-    consulta_norm = f" {_norm(consulta)} "
-    nomes = sorted({item[0] for item in meta}, key=len, reverse=True)
-    arquivo_pedido = next(
-        (
-            nome
-            for nome in nomes
-            if len(_norm(Path(nome).stem).strip()) >= 4
-            and f" {_norm(Path(nome).stem).strip()} " in consulta_norm
-        ),
-        None,
-    )
-    ordem = [
-        i
-        for i in pont.argsort()[::-1]
-        if arquivo_pedido is None or meta[i][0] == arquivo_pedido
-    ]
-    return [
-        {
-            "nome": meta[i][0],
-            "pagina": meta[i][1],
-            "texto": meta[i][2],
-            "score": float(pont[i]),
-        }
-        for i in ordem
-        if pont[i] >= minimo
-    ][:k]
+    nomes = [item[0] for item in meta]
+    arquivo_pedido = _documento_da_consulta(consulta, nomes)
+    ss = st.session_state
+    if arquivo_pedido:
+        ss["ultimo_documento_biblioteca"] = arquivo_pedido
+
+    consulta_norm = _norm(consulta)
+    continuidade = bool(re.search(
+        r"\b(?:capitulo|secao|artigo|item|detalhe|detalhe|fale\s+mais|mais\s+sobre|"
+        r"isso|esse|essa|nesse|nessa|nele|nela|continue|continua)\b",
+        consulta_norm,
+    )) or len(consulta_norm.split()) <= 10
+    ampla = bool(re.search(
+        r"\b(?:na biblioteca|nos arquivos|todos os documentos|toda a biblioteca|qual documento)\b",
+        consulta_norm,
+    ))
+    documento_ativo = ss.get("ultimo_documento_biblioteca")
+    if not arquivo_pedido and continuidade and not ampla and documento_ativo:
+        arquivo_pedido = next(
+            (nome for nome in set(nomes) if Path(nome).name.casefold() == Path(documento_ativo).name.casefold()),
+            None,
+        )
+
+    pede_sumario = bool(re.search(r"\b(?:sumario|indice|liste\s+os\s+capitulos)\b", consulta_norm))
+    pede_capitulo = bool(re.search(r"\b(?:capitulo|secao)\s+(?:[ivxlcdm]+|\d+)\b", consulta_norm))
+    resultados = []
+    for i in pont.argsort()[::-1]:
+        nome, pagina, texto = meta[i]
+        if arquivo_pedido and Path(nome).name.casefold() != Path(arquivo_pedido).name.casefold():
+            continue
+        sumario = _chunk_parece_sumario(texto)
+        score = float(pont[i])
+        if pede_capitulo and sumario and not pede_sumario:
+            score *= 0.03
+        if score >= minimo:
+            resultados.append({"nome": nome, "pagina": pagina, "texto": texto, "score": score})
+
+    # Se não houver resultado de corpo, mantém sumário como fallback, mas abaixo dos trechos desenvolvidos.
+    if pede_capitulo and not pede_sumario and resultados:
+        if any(not _chunk_parece_sumario(item["texto"]) for item in resultados):
+            resultados = [
+                item for item in resultados
+                if not _chunk_parece_sumario(item["texto"])
+            ]
+        resultados.sort(key=lambda trecho: ( _chunk_parece_sumario(trecho["texto"]), -trecho["score"] ))
+    else:
+        resultados.sort(key=lambda trecho: trecho["score"], reverse=True)
+
+    if pede_capitulo and resultados:
+        vencedor = resultados[0]
+        if re.search(r"(?im)^\s*cap[ií]tulo\s+(?:[ivxlcdm]+|\d+)\b", vencedor["texto"]):
+            pos = next((j for j, item in enumerate(meta) if item[0] == vencedor["nome"] and item[1] == vencedor["pagina"] and item[2] == vencedor["texto"]), None)
+            if pos is not None and pos + 1 < len(meta):
+                nome2, pagina2, texto2 = meta[pos + 1]
+                pagina_contigua = pagina2 == vencedor["pagina"] or (
+                    isinstance(pagina2, int) and isinstance(vencedor["pagina"], int)
+                    and pagina2 == vencedor["pagina"] + 1
+                )
+                if nome2 == vencedor["nome"] and pagina_contigua and not any(
+                    r["nome"] == nome2 and r["pagina"] == pagina2 and r["texto"] == texto2
+                    for r in resultados
+                ):
+                    resultados.insert(1, {"nome": nome2, "pagina": pagina2, "texto": texto2, "score": float(pont[pos + 1])})
+    return resultados[:k]
 
 
 def _rotulo_fonte(t):
@@ -3658,12 +3736,25 @@ def buscar_citacao_literal(consulta):
     if not indice:
         return None
     _, _, meta = indice
+    arquivo_pedido = _documento_da_consulta(consulta, [item[0] for item in meta])
+    if arquivo_pedido:
+        st.session_state["ultimo_documento_biblioteca"] = arquivo_pedido
+    elif st.session_state.get("ultimo_documento_biblioteca"):
+        ativo = Path(st.session_state["ultimo_documento_biblioteca"]).name.casefold()
+        arquivo_pedido = next(
+            (nome for nome, _, _ in meta if Path(nome).name.casefold() == ativo),
+            None,
+        )
     if referencia:
         tipo, numero = referencia.groups()
         tipo_re = r"Art(?:igo)?\.?" if tipo.lower().startswith("art") else r"Cap[ií]tulo"
         cabecalho_re = re.compile(rf"(?im)^\s*{tipo_re}\s+{re.escape(numero)}\b")
     proximo_re = re.compile(r"(?im)^\s*(?:Art(?:igo)?\.?|Cap[ií]tulo)\s+(?:\d+|[IVXLCDM]+)\b")
     for nome, pagina, bruto in meta:
+        if arquivo_pedido and Path(nome).name.casefold() != Path(arquivo_pedido).name.casefold():
+            continue
+        if referencia and _chunk_parece_sumario(bruto):
+            continue
         if referencia:
             encontrado = cabecalho_re.search(bruto)
             if not encontrado:
@@ -3897,6 +3988,7 @@ def reconstruir_contextos(chat):
 
 def _cb_nova():
     ss = st.session_state
+    ss["ultimo_documento_biblioteca"] = None
     ss.conv_id, ss.chat, ss.mensagens, ss.historico_gemini, ss.anexos, ss.log = (
         None,
         [],
@@ -4166,6 +4258,7 @@ for chave, padrao in (
     ("n_lib", 0),
     ("busca", ""),
     ("trechos_busca", None),
+    ("ultimo_documento_biblioteca", None),
     ("fb_aberto", None),
     ("imagens_geradas", {}),
 ):
