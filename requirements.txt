@@ -5,6 +5,7 @@ gTTS
 SpeechRecognition
 edge-tts
 pypdf
+pymupdf
 python-docx
 openpyxl
 tzdata
