@@ -3829,10 +3829,14 @@ def contexto_biblioteca():
         for i, t in enumerate(ss["trechos_busca"], 1)
     )
     pedido = _norm(ss["busca"])
-    pede_detalhe_estrutural = bool(
-        re.search(r"\b(?:detalhe|detalhar|explique|explicar|mostre|mostrar|apresente|apresentar)\b", pedido)
-        and re.search(r"\b(?:capitulo|artigo|art|secao)\b", pedido)
-    )
+    pede_acao_detalhada = bool(re.search(
+        r"\b(?:detalhe|detalhar|explique|explicar|mostre|mostrar|apresente|apresentar)\b", pedido
+    ))
+    pede_estrutura = bool(re.search(r"\b(?:capitulo|artigo|art|secao|anexo)\b", pedido))
+    referencia_curta = bool(re.fullmatch(
+        r"\s*(?:capitulo|secao|anexo)\s+(?:[ivxlcdm]+|\d+)\s*", pedido
+    ))
+    pede_detalhe_estrutural = pede_estrutura and (pede_acao_detalhada or referencia_curta)
     instrucao_completude = (
         "Quando o pedido for detalhar, explicar ou mostrar um capítulo, artigo ou seção, percorra todos os trechos fornecidos desse conteúdo e apresente de forma organizada todos os incisos, parágrafos e definições que constarem neles; não se limite ao título ou à primeira frase. "
         if pede_detalhe_estrutural else ""
@@ -3851,11 +3855,6 @@ def contexto_biblioteca():
 def buscar_citacao_literal(consulta):
     """Retorna literalmente um artigo ou capítulo encontrado no índice local."""
     pede_literal = re.search(r"\b(?:texto\s+exato|íntegra|literal|transcreva)\b", consulta, re.I)
-    pede_detalhamento = re.search(
-        r"\b(?:detalhe|detalhar|explique|explicar|descreva|descrever|mostre|mostrar)\b",
-        consulta,
-        re.I,
-    )
     referencia = re.search(
         r"\b(Art(?:igo)?\.?|Cap[ií]tulo)\s+([0-9]+[A-Za-zº°-]*|[IVXLCDM]+)\b",
         consulta,
@@ -3863,7 +3862,8 @@ def buscar_citacao_literal(consulta):
     )
     if not pede_literal and not referencia:
         return None
-    if referencia and pede_detalhamento and not pede_literal:
+    # Uma referência a capítulo/artigo sem pedido literal deve seguir pela busca + Gemini.
+    if referencia and not pede_literal:
         return None
     citacao_pedida = re.search(r'["“]([^"”]{8,})["”]', consulta)
     if not referencia and not citacao_pedida:
