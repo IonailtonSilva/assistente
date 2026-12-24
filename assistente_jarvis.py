@@ -3623,8 +3623,49 @@ def _documento_da_consulta(consulta, nomes):
     return candidatos[0] if len(candidatos) == 1 else None
 
 
+def resolver_documento_ativo(pergunta, historico, arquivos_biblioteca):
+    ss = st.session_state
+    consulta_norm = _norm(pergunta)
+    troca_escopo = bool(re.search(
+        r"\b(?:biblioteca\s+toda|toda\s+a\s+biblioteca|todos\s+os\s+documentos|"
+        r"em\s+outro\s+documento|no\s+outro\s+documento|outro\s+arquivo)\b",
+        consulta_norm,
+    ))
+    if troca_escopo:
+        ss["ultimo_documento_biblioteca"] = None
+        return None
+
+    citado = _documento_da_consulta(pergunta, arquivos_biblioteca)
+    if citado:
+        ss["ultimo_documento_biblioteca"] = citado
+        return citado
+    salvo = ss.get("ultimo_documento_biblioteca")
+    if salvo:
+        encontrado = next(
+            (nome for nome in arquivos_biblioteca if Path(nome).name.casefold() == Path(salvo).name.casefold()),
+            None,
+        )
+        if encontrado:
+            ss["ultimo_documento_biblioteca"] = encontrado
+            return encontrado
+    for mensagem in reversed(historico or []):
+        if isinstance(mensagem, dict):
+            papel, texto = mensagem.get("role"), mensagem.get("content", "")
+        elif isinstance(mensagem, (tuple, list)) and len(mensagem) >= 2:
+            papel, texto = mensagem[0], mensagem[1]
+        else:
+            continue
+        if str(papel).lower() not in {"user", "usuario"}:
+            continue
+        citado = _documento_da_consulta(str(texto), arquivos_biblioteca)
+        if citado:
+            ss["ultimo_documento_biblioteca"] = citado
+            return citado
+    return None
+
+
 def _buscar_cabecalho_curto(meta, pontuacoes, consulta, documento, limite):
-    curto = re.match(r"^\s*(capitulo|secao|anexo)\s+([ivxlcdm]+|\d+)\b", _norm(consulta), re.I)
+    curto = re.search(r"\b(capitulo|secao|anexo)\s+([ivxlcdm]+|\d+)\b", _norm(consulta), re.I)
     if not curto:
         return None
     tipo, numero = curto.groups()
@@ -3664,8 +3705,6 @@ def _buscar_cabecalho_curto(meta, pontuacoes, consulta, documento, limite):
         if nome != nome_alvo:
             break
         if i > inicio:
-            if isinstance(pagina, int) and isinstance(pagina_alvo, int) and pagina > pagina_alvo + 1:
-                break
             seguinte = next(
                 (m for m in qualquer_cabecalho.finditer(texto)
                  if _norm(m.group(1)) != _norm(numero)),
@@ -3703,23 +3742,10 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
         return []
     vec, matriz, meta = ind
     nomes = [item[0] for item in meta]
-    arquivo_pedido = _documento_da_consulta(consulta, nomes)
     ss = st.session_state
-    if arquivo_pedido:
-        ss["ultimo_documento_biblioteca"] = arquivo_pedido
 
     consulta_norm = _norm(consulta)
-    ampla = bool(re.search(
-        r"\b(?:na biblioteca|na biblioteca toda|biblioteca toda|nos arquivos|todos os documentos|"
-        r"toda a biblioteca|qual documento|em outro documento|no outro documento|outro arquivo)\b",
-        consulta_norm,
-    ))
-    documento_ativo = ss.get("ultimo_documento_biblioteca")
-    if not arquivo_pedido and not ampla and documento_ativo:
-        arquivo_pedido = next(
-            (nome for nome in set(nomes) if Path(nome).name.casefold() == Path(documento_ativo).name.casefold()),
-            None,
-        )
+    arquivo_pedido = resolver_documento_ativo(consulta, ss.get("chat", []), nomes)
 
     # O filtro de documento é aplicado antes do produto TF-IDF para impedir mistura entre PDFs.
     if arquivo_pedido:
@@ -3842,15 +3868,9 @@ def buscar_citacao_literal(consulta):
     if not indice:
         return None
     _, _, meta = indice
-    arquivo_pedido = _documento_da_consulta(consulta, [item[0] for item in meta])
-    if arquivo_pedido:
-        st.session_state["ultimo_documento_biblioteca"] = arquivo_pedido
-    elif st.session_state.get("ultimo_documento_biblioteca"):
-        ativo = Path(st.session_state["ultimo_documento_biblioteca"]).name.casefold()
-        arquivo_pedido = next(
-            (nome for nome, _, _ in meta if Path(nome).name.casefold() == ativo),
-            None,
-        )
+    arquivo_pedido = resolver_documento_ativo(
+        consulta, st.session_state.get("chat", []), [item[0] for item in meta]
+    )
     if referencia:
         tipo, numero = referencia.groups()
         tipo_re = r"Art(?:igo)?\.?" if tipo.lower().startswith("art") else r"Cap[ií]tulo"
