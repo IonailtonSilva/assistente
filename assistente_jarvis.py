@@ -3737,6 +3737,91 @@ def _documento_para_consulta(consulta):
     )
     return ss.get("doc_ativo_biblioteca") if ana or estrutural else None
 
+def _buscar_trechos_estruturais(consulta, documento=None, limite=12000):
+    """Localiza cabeçalho estrutural diretamente e devolve cada página do bloco em ordem."""
+    normalizada = _normalizar_busca(consulta)
+    tipos = r"subsecao|secao|titulo|clausula|anexo|art|cap|item|inc"
+    referencia = re.search(
+        rf"\b({tipos})\s+([0-9]+[a-z-]*|[ivxlcdm]+)\b", normalizada
+    )
+    if not referencia:
+        return []
+    tipo, numero = referencia.groups()
+    valor_pedido = int(numero) if numero.isdigit() else _romano_para_int(numero.upper())
+    try:
+        indice = _indice_busca()
+    except Exception:
+        return []
+    if not indice:
+        return []
+    _, _, meta = indice
+    chave_doc = Path(documento).name.lower() if documento else None
+    por_documento = {}
+    for nome, pagina, texto in meta:
+        if chave_doc and Path(nome).name.lower() != chave_doc:
+            continue
+        por_documento.setdefault(nome, {}).setdefault(pagina, []).append(texto)
+    resultados = []
+    cabecalho_re = re.compile(rf"(?<!\w){re.escape(tipo)}\s+([0-9]+|[ivxlcdm]+)\b")
+    delimitador_re = re.compile(rf"(?<!\w){re.escape(tipo)}\s+(?:\d+|[ivxlcdm]+)\b")
+    for nome, paginas in por_documento.items():
+        texto_doc, faixas = "", []
+        for pagina, chunks in sorted(paginas.items(), key=lambda item: -1 if item[0] is None else item[0]):
+            texto_pagina = chunks[0] if chunks else ""
+            for chunk in chunks[1:]:
+                limite_overlap = min(300, len(texto_pagina), len(chunk))
+                overlap = next(
+                    (n for n in range(limite_overlap, 49, -1) if texto_pagina[-n:] == chunk[:n]),
+                    0,
+                )
+                texto_pagina += chunk[overlap:] if overlap else "\n" + chunk
+            if texto_doc:
+                texto_doc += "\n"
+            inicio_pagina = len(texto_doc)
+            texto_doc += texto_pagina
+            faixas.append((inicio_pagina, len(texto_doc), pagina, texto_pagina))
+        texto_norm, mapa = _normalizar_busca(texto_doc, com_mapa=True)
+        candidatos = []
+        for match in cabecalho_re.finditer(texto_norm):
+            valor = int(match.group(1)) if match.group(1).isdigit() else _romano_para_int(match.group(1).upper())
+            if valor != valor_pedido:
+                continue
+            inicio = mapa[match.start()][0]
+            linha_inicio = texto_doc.rfind("\n", 0, inicio) + 1
+            linha_fim = texto_doc.find("\n", mapa[match.end() - 1][1])
+            linha_fim = len(texto_doc) if linha_fim < 0 else linha_fim
+            linha = texto_doc[linha_inicio:linha_fim]
+            sufixo = linha[mapa[match.end() - 1][1] - linha_inicio:]
+            if re.search(r"(?:\.{3,}|…{1,}|-{3,}|–{2,}|—{2,})", linha):
+                continue
+            if re.fullmatch(r"\s*[.\-–—]*\s*\d{1,4}\s*", sufixo):
+                continue
+            seguinte = delimitador_re.search(texto_norm, match.end())
+            fim = mapa[seguinte.start()][0] if seguinte else min(len(texto_doc), inicio + limite)
+            bloco = texto_doc[inicio:fim].strip()
+            if bloco:
+                candidatos.append((len(bloco), inicio, fim, bloco))
+        if not candidatos:
+            continue
+        _, inicio, fim, bloco = max(candidatos, key=lambda item: item[0])
+        for page_start, page_end, pagina, page_text in faixas:
+            trecho_inicio = max(inicio, page_start)
+            trecho_fim = min(fim, page_end)
+            if trecho_inicio < trecho_fim and pagina is not None:
+                texto = texto_doc[trecho_inicio:trecho_fim].strip()
+                if texto:
+                    resultados.append({
+                        "nome": nome, "pagina": pagina, "texto": texto,
+                        "score": 1000000 - len(resultados),
+                    })
+    resultados.sort(key=lambda item: (-item["score"], item["nome"].lower()))
+    if resultados:
+        print(
+            f"[biblioteca estrutural] query={normalizada!r}; "
+            f"páginas={[ (r['nome'], r['pagina']) for r in resultados ]!r}"
+        )
+    return resultados
+
 def buscar_trechos(consulta, k=5, minimo=0.12, documento=None):
     try:
         ind = _indice_busca()
@@ -3744,9 +3829,12 @@ def buscar_trechos(consulta, k=5, minimo=0.12, documento=None):
         return []
     if not ind or not consulta.strip():
         return []
-    vec, matriz, meta = ind
     if documento is None:
         documento = _documento_para_consulta(consulta)
+    estruturais = _buscar_trechos_estruturais(consulta, documento=documento)
+    if estruturais:
+        return estruturais[:max(k, 2)]
+    vec, matriz, meta = ind
     palavras_comando = {
         "faca", "varredura", "nesse", "documento", "detalhe", "me", "sobre", "com", "base"
     }
@@ -3922,6 +4010,9 @@ def trechos_biblioteca_atualizados(consulta, quantidade=5):
     )
     if not estrutural:
         return buscar_trechos(consulta, quantidade, documento=documento)
+    blocos_por_pagina = _buscar_trechos_estruturais(consulta, documento=documento)
+    if blocos_por_pagina:
+        return blocos_por_pagina[:max(quantidade, 2)]
     if documento:
         bloco = buscar_citacao_literal(consulta, documento=documento)
         return [bloco] if bloco else buscar_trechos(consulta, quantidade, documento=documento)
