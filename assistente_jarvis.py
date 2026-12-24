@@ -3604,7 +3604,7 @@ def _documento_da_consulta(consulta, nomes):
     genericos = {
         "regulamento", "documento", "arquivo", "pdf", "manual", "livro", "de", "da", "do", "dos", "das", "e",
         "capitulo", "capitulos", "secao", "secoes", "artigo", "artigos", "anexo", "item",
-        "detalhe", "principio", "principios", "fale", "mais", "sobre", "isso", "esse", "essa",
+        "detalhe", "principio", "principios", "definicao", "definicoes", "fale", "mais", "sobre", "isso", "esse", "essa",
         "nesse", "nessa", "nele", "nela", "sumario", "indice",
     }
     consulta_tokens = {
@@ -3624,7 +3624,7 @@ def _documento_da_consulta(consulta, nomes):
 
 
 def _buscar_cabecalho_curto(meta, pontuacoes, consulta, documento, limite):
-    curto = re.fullmatch(r"\s*(capitulo|secao|anexo)\s+([ivxlcdm]+|\d+)\s*", _norm(consulta), re.I)
+    curto = re.match(r"^\s*(capitulo|secao|anexo)\s+([ivxlcdm]+|\d+)\b", _norm(consulta), re.I)
     if not curto:
         return None
     tipo, numero = curto.groups()
@@ -3702,8 +3702,6 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
     if not ind or not consulta.strip():
         return []
     vec, matriz, meta = ind
-    pont = (matriz @ vec.transform([consulta]).T).toarray().ravel()
-
     nomes = [item[0] for item in meta]
     arquivo_pedido = _documento_da_consulta(consulta, nomes)
     ss = st.session_state
@@ -3711,21 +3709,29 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
         ss["ultimo_documento_biblioteca"] = arquivo_pedido
 
     consulta_norm = _norm(consulta)
-    continuidade = bool(re.search(
-        r"\b(?:capitulo|secao|artigo|item|detalhe|detalhe|fale\s+mais|mais\s+sobre|"
-        r"isso|esse|essa|nesse|nessa|nele|nela|continue|continua)\b",
-        consulta_norm,
-    )) or len(consulta_norm.split()) <= 10
     ampla = bool(re.search(
-        r"\b(?:na biblioteca|nos arquivos|todos os documentos|toda a biblioteca|qual documento)\b",
+        r"\b(?:na biblioteca|na biblioteca toda|biblioteca toda|nos arquivos|todos os documentos|"
+        r"toda a biblioteca|qual documento|em outro documento|no outro documento|outro arquivo)\b",
         consulta_norm,
     ))
     documento_ativo = ss.get("ultimo_documento_biblioteca")
-    if not arquivo_pedido and continuidade and not ampla and documento_ativo:
+    if not arquivo_pedido and not ampla and documento_ativo:
         arquivo_pedido = next(
             (nome for nome in set(nomes) if Path(nome).name.casefold() == Path(documento_ativo).name.casefold()),
             None,
         )
+
+    # O filtro de documento é aplicado antes do produto TF-IDF para impedir mistura entre PDFs.
+    if arquivo_pedido:
+        indices_doc = [
+            i for i, item in enumerate(meta)
+            if Path(item[0]).name.casefold() == Path(arquivo_pedido).name.casefold()
+        ]
+        if not indices_doc:
+            return []
+        matriz = matriz[indices_doc]
+        meta = [meta[i] for i in indices_doc]
+    pont = (matriz @ vec.transform([consulta]).T).toarray().ravel()
 
     estrutural_curta = _buscar_cabecalho_curto(meta, pont, consulta, arquivo_pedido, k)
     if estrutural_curta:
