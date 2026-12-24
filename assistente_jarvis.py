@@ -3549,10 +3549,18 @@ def _indice_busca():
         return None
     with eng.connect() as c:
         linhas = c.execute(
-            sql_text("SELECT nome, pagina, texto FROM biblioteca_chunks ORDER BY nome, pagina, id")
+            sql_text("SELECT id, nome, pagina, texto FROM biblioteca_chunks")
         ).fetchall()
     if not linhas:
         return None
+    def ordem_chunk(linha):
+        try:
+            sequencia = int(str(linha[0]).rsplit("-", 1)[-1])
+        except ValueError:
+            sequencia = 0
+        return (linha[1], linha[2] or 0, sequencia)
+
+    linhas.sort(key=ordem_chunk)
     from sklearn.feature_extraction.text import TfidfVectorizer
 
     vec = TfidfVectorizer(
@@ -3564,8 +3572,8 @@ def _indice_busca():
     )
     return (
         vec,
-        vec.fit_transform([l[2] for l in linhas]),
-        [(l[0], l[1], l[2]) for l in linhas],
+        vec.fit_transform([l[3] for l in linhas]),
+        [(l[1], l[2], l[3]) for l in linhas],
     )
 
 
@@ -3593,7 +3601,12 @@ def _documento_da_consulta(consulta, nomes):
     )
     if exato:
         return exato
-    genericos = {"regulamento", "documento", "arquivo", "pdf", "manual", "livro", "de", "da", "do", "dos", "das", "e"}
+    genericos = {
+        "regulamento", "documento", "arquivo", "pdf", "manual", "livro", "de", "da", "do", "dos", "das", "e",
+        "capitulo", "capitulos", "secao", "secoes", "artigo", "artigos", "anexo", "item",
+        "detalhe", "principio", "principios", "fale", "mais", "sobre", "isso", "esse", "essa",
+        "nesse", "nessa", "nele", "nela", "sumario", "indice",
+    }
     consulta_tokens = {
         token for token in re.findall(r"[a-z0-9]+", consulta_norm)
         if len(token) >= 4 and token not in genericos and not token.isdigit()
@@ -3608,6 +3621,77 @@ def _documento_da_consulta(consulta, nomes):
     melhor = max(pontuacoes.values(), default=0)
     candidatos = [nome for nome, pontos in pontuacoes.items() if pontos == melhor and pontos > 0]
     return candidatos[0] if len(candidatos) == 1 else None
+
+
+def _buscar_cabecalho_curto(meta, pontuacoes, consulta, documento, limite):
+    curto = re.fullmatch(r"\s*(capitulo|secao|anexo)\s+([ivxlcdm]+|\d+)\s*", _norm(consulta), re.I)
+    if not curto:
+        return None
+    tipo, numero = curto.groups()
+    rotulos = {
+        "capitulo": r"cap[ií]tulo",
+        "secao": r"se[cç][aã]o",
+        "anexo": r"anexo",
+    }
+    rotulo = rotulos[tipo.lower()]
+    cabecalho = re.compile(rf"(?im)^\s*{rotulo}\s+{re.escape(numero)}\b")
+    qualquer_cabecalho = re.compile(rf"(?im)^\s*{rotulo}\s+([ivxlcdm]+|\d+)\b")
+    encontrados = []
+    for i, (nome, pagina, texto) in enumerate(meta):
+        if documento and Path(nome).name.casefold() != Path(documento).name.casefold():
+            continue
+        if _chunk_parece_sumario(texto):
+            continue
+        for match in cabecalho.finditer(texto):
+            linha_inicio = texto.rfind("\n", 0, match.start()) + 1
+            linha_fim = texto.find("\n", match.end())
+            linha = texto[linha_inicio:linha_fim if linha_fim >= 0 else len(texto)].strip()
+            if re.search(r"\.{3,}|(?:\.\s*){4,}", linha):
+                continue
+            if len(linha) <= 100 and re.search(r"\b\d{1,4}\s*$", linha):
+                continue
+            encontrados.append((i, match.start(), nome, pagina, texto))
+    if not encontrados:
+        return None
+
+    inicio, posicao, nome_alvo, pagina_alvo, texto_alvo = max(
+        encontrados,
+        key=lambda item: (float(pontuacoes[item[0]]), -item[0]),
+    )
+    saida = []
+    for i in range(inicio, len(meta)):
+        nome, pagina, texto = meta[i]
+        if nome != nome_alvo:
+            break
+        if i > inicio:
+            if isinstance(pagina, int) and isinstance(pagina_alvo, int) and pagina > pagina_alvo + 1:
+                break
+            seguinte = next(
+                (m for m in qualquer_cabecalho.finditer(texto)
+                 if _norm(m.group(1)) != _norm(numero)),
+                None,
+            )
+            if seguinte:
+                trecho = texto[:seguinte.start()].strip()
+                if trecho:
+                    saida.append({"nome": nome, "pagina": pagina, "texto": trecho, "score": float(pontuacoes[i])})
+                break
+        else:
+            trecho = texto[posicao:]
+            seguinte = next(
+                (m for m in qualquer_cabecalho.finditer(trecho)
+                 if _norm(m.group(1)) != _norm(numero)),
+                None,
+            )
+            if seguinte:
+                trecho = trecho[:seguinte.start()]
+                saida.append({"nome": nome, "pagina": pagina, "texto": trecho.strip(), "score": float(pontuacoes[i])})
+                break
+        if not _chunk_parece_sumario(texto):
+            saida.append({"nome": nome, "pagina": pagina, "texto": trecho if i == inicio else texto, "score": float(pontuacoes[i])})
+        if len(saida) >= limite:
+            break
+    return saida or None
 
 
 def buscar_trechos(consulta, k=5, minimo=0.12):
@@ -3642,6 +3726,10 @@ def buscar_trechos(consulta, k=5, minimo=0.12):
             (nome for nome in set(nomes) if Path(nome).name.casefold() == Path(documento_ativo).name.casefold()),
             None,
         )
+
+    estrutural_curta = _buscar_cabecalho_curto(meta, pont, consulta, arquivo_pedido, k)
+    if estrutural_curta:
+        return estrutural_curta
 
     pede_sumario = bool(re.search(r"\b(?:sumario|indice|liste\s+os\s+capitulos)\b", consulta_norm))
     pede_capitulo = bool(re.search(r"\b(?:capitulo|secao)\s+(?:[ivxlcdm]+|\d+)\b", consulta_norm))
