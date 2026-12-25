@@ -40,7 +40,6 @@ try:  # geração de imagens Hugging Face é opcional
 except ImportError:
     requests = None
 
-_MARCOS_TTS = {}
 
 try:  # banco de dados do histórico (SQLite local ou Postgres externo)
     from sqlalchemy import create_engine, text as sql_text
@@ -311,6 +310,8 @@ def perda_carga(
     mu=0.001,
     k_singulares=0.0,
 ):
+    if vazao_m3h <= 0 or diametro_mm <= 0:
+        return {"erro": "Vazão e diâmetro devem ser maiores que zero."}
     """Perda de carga (Darcy-Weisbach; f por Swamee-Jain se turbulento)."""
     Q = vazao_m3h / 3600
     D = diametro_mm / 1000
@@ -416,6 +417,8 @@ def trocador_lmtd(
 def trocador_ntu(
     c_quente_w_k, c_fria_w_k, ua_w_k, t_quente_ent, t_fria_ent, arranjo="contracorrente"
 ):
+    if cmin <= 0 or cmax <= 0:
+        return {"erro": "As taxas de capacidade térmica (Cmin e Cmax) devem ser maiores que zero."}
     """Método ε-NTU: calcula calor trocado e temperaturas de saída."""
     cmin, cmax = min(c_quente_w_k, c_fria_w_k), max(c_quente_w_k, c_fria_w_k)
     ntu, cr = ua_w_k / cmin, cmin / cmax
@@ -452,6 +455,11 @@ def viga_biapoiada(
     modulo_e_gpa=200.0,
     tensao_adm_mpa=None,
 ):
+    if base_mm <= 0 or altura_mm <= 0:
+        return {"erro": "Base e altura da seção devem ser maiores que zero."}
+    if carga_distribuida_kn_m == 0 and carga_pontual_central_kn == 0:
+        return {"erro": "Informe ao menos uma carga diferente de zero."}
+    
     """Viga biapoiada, seção retangular: reações, M máx, flecha e tensão de flexão."""
     L, w, P = (
         vao_m,
@@ -1327,7 +1335,6 @@ UNIDADES_EXTENSO = {
     "mA": "miliampères",
     "μm": "micrômetros",
     "µm": "micrômetros",
-    "um": "micrômetros",
     "m²": "metros quadrados",
     "m2": "metros quadrados",
     "m³": "metros cúbicos",
@@ -1429,8 +1436,8 @@ def _expandir_si_para_fala(texto):
         (r"(?<![A-Za-z])W\s*/\s*\(?\s*m(?:²|\^\{?2\}?)\s*K\s*\)?", "watts por metro quadrado kelvin"),
         (r"(?<![A-Za-z])W\s*/\s*\(?\s*m\s*[·.]\s*K\s*\)?", "watts por metro kelvin"),
         (r"(?<![A-Za-z])W\s*/\s*m(?:²|\^\{?2\}?)\b", "watts por metro quadrado"),
-        (r"(?<![A-Za-z])kJ\s*/\s*\(?\s*kg\s*[·.]?\s*K\s*\)?", "quilojoules por quilograma kelvin"),
-        (r"(?<![A-Za-z])J\s*/\s*\(?\s*kg\s*[·.]?\s*K\s*\)?", "joules por quilograma kelvin"),
+        (r"(?<![A-Za-z])kJ\s*/\s*\(?\s*kg\s*[·.]?\s*K\s*\)?", "quilojaules por quilograma kelvin"),
+        (r"(?<![A-Za-z])J\s*/\s*\(?\s*kg\s*[·.]?\s*K\s*\)?", "jaules por quilograma kelvin"),
         (r"(?<![A-Za-z])kg\s*/\s*\(?\s*m\s*[·.]\s*s\s*\)?", "quilogramas por metro segundo"),
         (r"(?<![A-Za-z])Pa\s*[·.]\s*s\b", "pascal segundo"),
         (r"(?<![A-Za-z])N\s*[·.]\s*m\b", "newton metro"),
@@ -1569,7 +1576,7 @@ def sintetizar_voz(
     limpo = preparar_para_fala(texto, pronuncia)
     if not limpo.strip():
         raise ValueError(
-            "O texto da fala ficou vazio ap?s remover marcadores e separadores."
+            "O texto da fala ficou vazio após remover marcadores e separadores."
         )
     if edge_tts is not None:
         try:
@@ -2557,17 +2564,18 @@ async def _edge_varias(textos, voz, velocidade):
 
 def sintetizar_varias(partes, voz, velocidade):
   """Gera o áudio de vários trechos ao mesmo tempo e guarda os marcos de sincronia."""
+  marcos_tts = st.session_state.setdefault("marcos_tts", {})
   if edge_tts is not None:
     try:
       resultados = asyncio.run(
           _edge_varias([preparar_para_fala(p) for p in partes], voz, velocidade)
       )
       audios = []
-      for p, (audio_b, marcos) in zip(partes, resultados):
+      for p, (audio_b, marcos_parte) in zip(partes, resultados):
         if not audio_b:
           raise ValueError("Áudio vazio")
         audios.append(audio_b)
-        _MARCOS_TTS[p] = marcos
+        marcos_tts[p] = marcos_parte
       return audios
     except Exception:
       pass
@@ -2698,11 +2706,13 @@ def tocar_texto(texto):
     partes, mapa, nblocos = partes_com_mapa(texto)
     if not partes:
       return
+    marcos_tts = st.session_state.setdefault("marcos_tts", {})
+    marcos_tts.clear()
     voz, vel = VOZES[voz_nome], f"{vel_voz:+d}%"
     with st.spinner("Preparando a leitura..."):
       st.session_state.ultimo_falado = " ".join(partes)
       primeiros = sintetizar_varias(partes[:2], voz, vel)
-      marcos_iniciais = [_MARCOS_TTS.get(p, []) for p in partes[:2]]
+      marcos_iniciais = [marcos_tts.get(p, []) for p in partes[:2]]
     fala_id = uuid.uuid4().hex
     tocar_com_grafico(
         primeiros,
@@ -2726,7 +2736,7 @@ def tocar_texto(texto):
         try:
           lote = partes[inicio:fim_lote]
           audios_lote = sintetizar_varias(lote, voz, vel)
-          marcos_lote = [_MARCOS_TTS.get(p, []) for p in lote]
+          marcos_lote = [marcos_tts.get(p, []) for p in lote]
           enviar_trechos(audios_lote, inicio, fim_lote == len(partes), marcos_lote, fala_id=fala_id)
           inicio = fim_lote
         except Exception:
@@ -3484,7 +3494,7 @@ def _cb_excluir_mensagem(idx):
         ss.log = []
     else:
         salvar_conversa()
-    st.rerun()
+   
 
 
 PARADAS_PT = [
@@ -3837,7 +3847,8 @@ def _buscar_cabecalho_curto(meta, pontuacoes, consulta, documento, limite):
                 break
         if not _chunk_parece_sumario(texto):
             saida.append({"nome": nome, "pagina": pagina, "texto": trecho if i == inicio else texto, "score": float(pontuacoes[i])})
-        if len(saida) >= limite:
+        limite_capitulo = max(limite, 25)
+        if len(saida) >= limite_capitulo:
             break
     return saida or None
 
@@ -4380,7 +4391,7 @@ def responder_gemini(pergunta, api_key, modelo, n_gemini):
 
 
 def gerar_imagem_resposta(pergunta, resposta):
-    """Gera uma ilustra??o opcional para uma resposta usando o Gemini Image."""
+    """Gera uma ilustração opcional para uma resposta usando o Gemini Image."""
     chave = obter_chave("GEMINI_API_KEY") or st.session_state.cfg.get("chaves", {}).get(
         "Gemini", ""
     )
@@ -4388,7 +4399,7 @@ def gerar_imagem_resposta(pergunta, resposta):
         raise RuntimeError("Informe uma chave Gemini na aba IA para gerar imagens.")
     if genai is None:
         raise RuntimeError(
-            "Instale ou atualize google-genai para usar a gera??o de imagens."
+            "Instale ou atualize google-genai para usar a geração de imagens."
         )
     prompt = (
         "Create one clear educational illustration based on the question and answer below. "
@@ -4407,25 +4418,21 @@ def gerar_imagem_resposta(pergunta, resposta):
     return base64.b64decode(dados)
 
 
-def criar_prompt_ilustracao(texto_resposta):
-    """Resume a resposta em um prompt visual curto em inglês."""
-    try:
-        ss = st.session_state
-        chave = obter_chave("GEMINI_API_KEY") or ss.cfg.get("chaves", {}).get("Gemini", "")
-        instrucao = (
-            "Turn the following answer into one concise English image-generation prompt, maximum 60 words. "
-            "Describe a clean technical engineering or physics schematic, light background, clear composition, "
-            "and avoid excessive written text in the image. Return only the prompt.\n\n"
-            f"Answer:\n{texto_resposta[:3500]}"
-        )
-        prompt, _ = responder_gemini(
-            instrucao, chave, ss.cfg.get("modelo_gemini", MODELO_GEMINI_PADRAO),
-            len(ss.get("historico_gemini", [])),
-        )
-        prompt = str(prompt).strip()
-        return " ".join(prompt.split()[:60]) or f"Clean technical engineering illustration representing: {texto_resposta[:300]}"
-    except Exception:
-        return f"Clean technical engineering illustration representing: {texto_resposta[:300]}"
+def criar_prompt_ilustracao(texto_resposta: str) -> str:
+    """Gera um prompt visual em inglês sem poluir o histórico do chat."""
+    instrucao = (
+        "Crie um prompt curto e detalhado em inglês para gerar uma ilustração "
+        "técnica/educacional representando o conteúdo abaixo. "
+        "Responda apenas com o prompt, sem explicações extras.\n\n"
+        f"{texto_resposta[:3000]}"
+    )
+    client = obter_cliente_gemini()  # use o mesmo nome da função/variável que cria seu client
+    modelo = st.session_state.cfg["modelo_gemini"]
+    resp = client.models.generate_content(
+        model=modelo,
+        contents=instrucao,
+    )
+    return (resp.text or "").strip()
 
 
 def gerar_imagem_pollinations(prompt, largura=1024, altura=1024, timeout=60):
