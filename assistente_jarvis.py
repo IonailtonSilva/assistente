@@ -2414,6 +2414,7 @@ LATEX_PALAVRAS = {
     "eta": " eta ",
     "rho": " rô ",
     "mu": " mi ",
+    "tau": " tau ",
     "sigma": " sigma ",
     "theta": " téta ",
     "alpha": " alfa ",
