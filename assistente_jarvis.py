@@ -1286,7 +1286,7 @@ UNIDADES_EXTENSO = {
     "W/(m·K)": "watts por metro kelvin",
     "W/mK": "watts por metro kelvin",
     "kg/m³": "quilogramas por metro cúbico",
-    "kg/m3": "quilogramas por metro cúbico",
+    "kg/m^3": "quilogramas por metro cúbico",
     "m³/s": "metros cúbicos por segundo",
     "m3/s": "metros cúbicos por segundo",
     "m³/h": "metros cúbicos por hora",
