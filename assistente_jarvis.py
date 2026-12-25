@@ -1111,7 +1111,7 @@ TROCAS_FALA = [  # deixa unidades e números mais naturais na fala
     (r"W/\(?m²\s?[·⋅.]?\s?K\)?", " watts por metro quadrado kelvin"),
     (r"(?<=\d)\s?kg/s", " quilogramas por segundo"),
     (r"(?<=\d)\s?kg/m³", " quilogramas por metro cúbico"),
-    (r"(?<=\d)\s?kJ/kg", " quilojoules por quilograma"),
+    (r"(?<=\d)\s?kJ/kg", " quilojaules por quilograma"),
     (r"(?<=\d)\s?m²(?![/\w])", " metros quadrados"),
     (r"(?<=\d)\s?m³(?![/\w])", " metros cúbicos"),
     (r"(?<=\d)\s?Pa\b", " pascals"),
@@ -1286,8 +1286,8 @@ def limpar_simbolos(t):
 
 
 UNIDADES_EXTENSO = {
-    "kJ/(kg·K)": "quilojoules por quilograma kelvin",
-    "kJ/kgK": "quilojoules por quilograma kelvin",
+    "kJ/(kg·K)": "quilojaules por quilograma kelvin",
+    "kJ/kgK": "quilojaules por quilograma kelvin",
     "W/(m²·K)": "watts por metro quadrado kelvin",
     "W/m²K": "watts por metro quadrado kelvin",
     "W/m2K": "watts por metro quadrado kelvin",
@@ -1299,7 +1299,7 @@ UNIDADES_EXTENSO = {
     "m3/s": "metros cúbicos por segundo",
     "m³/h": "metros cúbicos por hora",
     "m3/h": "metros cúbicos por hora",
-    "kJ/kg": "quilojoules por quilograma",
+    "kJ/kg": "quilojaules por quilograma",
     "L/min": "litros por minuto",
     "l/min": "litros por minuto",
     "kg/s": "quilogramas por segundo",
@@ -1308,10 +1308,10 @@ UNIDADES_EXTENSO = {
     "L/s": "litros por segundo",
     "l/s": "litros por segundo",
     "kN·m": "quilonewton metro",
-    "N·m": "newton metro",
-    "Nm": "newton metro",
-    "kN/m": "quilonewton por metro",
-    "N/m": "newton por metro",
+    "N·m": "nílton metro",
+    "Nm": "nílton metro",
+    "kN/m": "quilonílton por metro",
+    "N/m": "nílton por metro",
     "Pa·s": "pascal segundo",
     "mmHg": "milímetros de mercúrio",
     "°C": "graus Celsius",
@@ -1402,6 +1402,7 @@ PRONUNCIAS_TECNICAS = {
     "fourier": "Furriê",
     "navier-stokes": "Naviê-Stouks",
     "bernoulli": "Bernuli",
+    "Joules": "Jaules",
 }
 
 
