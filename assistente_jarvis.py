@@ -1471,6 +1471,34 @@ def _expandir_si_para_fala(texto):
 
 
 def preparar_para_fala(texto, pronuncia=True):
+    # Operadores diferenciais vetoriais (antes de limpar LaTeX ou converter ² / ^2)
+    texto = re.sub(
+        r"(?:\\nabla|\u2207)\s*(?:\^\{?2\}?|\u00b2|\s+2\s+)\s*([A-Za-z])",
+        r"laplaciano de \1",
+        texto,
+    )
+    texto = re.sub(
+        r"(?:\\nabla|\u2207)\s*(?:\^\{?2\}?|\u00b2)",
+        "laplaciano",
+        texto,
+    )
+    texto = re.sub(
+        r"(?:\\nabla|\u2207)\s*([·•\.\u22c5])\s*([A-Za-z])",
+        r"divergente de \2",
+        texto,
+    )
+    texto = re.sub(
+        r"(?:\\nabla|\u2207)\s*([×\u00d7]|\\times)\s*([A-Za-z])",
+        r"rotacional de \2",
+        texto,
+    )
+    texto = re.sub(
+        r"(?:\\nabla|\u2207)\s*([A-Za-z])",
+        r"gradiente de \1",
+        texto,
+    )
+    texto = re.sub(r"(?:\\nabla|\u2207)", "nabla", texto)
+    
     # Converte romanos exclusivamente depois de marcadores estruturais explícitos.
     palavras_estruturais = (
         r"cap[íi]tulo|se[çc][ãa]o|artigo|art\.|inciso|item|anexo|t[íi]tulo|livro|"
@@ -2413,6 +2441,32 @@ def _soletrar(s):
 
 def latex_para_fala(f):
     """Transforma uma equação em LaTeX numa frase que pode ser lida em voz alta."""
+    f = re.sub(
+        r"(?:\\nabla|\u2207)\s*(?:\^\{?2\}?|\u00b2|\s+2\s+)\s*([A-Za-z])",
+        r" laplaciano de \1 ",
+        f,
+    )
+    f = re.sub(
+        r"(?:\\nabla|\u2207)\s*(?:\^\{?2\}?|\u00b2)",
+        " laplaciano ",
+        f,
+    )
+    f = re.sub(
+        r"(?:\\nabla|\u2207)\s*([·•\.\u22c5])\s*([A-Za-z])",
+        r" divergente de \2 ",
+        f,
+    )
+    f = re.sub(
+        r"(?:\\nabla|\u2207)\s*([×\u00d7]|\\times)\s*([A-Za-z])",
+        r" rotacional de \2 ",
+        f,
+    )
+    f = re.sub(
+        r"(?:\\nabla|\u2207)\s*([A-Za-z])",
+        r" gradiente de \1 ",
+        f,
+    )
+    f = re.sub(r"(?:\\nabla|\u2207)", " nabla ", f)
     f = re.sub(
         r"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}",
         lambda m: " " + m.group(1).replace("-", " ") + " ",
