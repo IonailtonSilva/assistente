@@ -1398,6 +1398,46 @@ PRONUNCIAS_TECNICAS = {
 }
 
 
+def _expandir_si_para_fala(texto):
+    regras = [
+        (r"(?<![A-Za-z])W\s*/\s*\(?\s*m(?:²|\^\{?2\}?)\s*[·.]\s*K\s*\)?", "watts por metro quadrado kelvin"),
+        (r"(?<![A-Za-z])W\s*/\s*\(?\s*m(?:²|\^\{?2\}?)\s*K\s*\)?", "watts por metro quadrado kelvin"),
+        (r"(?<![A-Za-z])W\s*/\s*\(?\s*m\s*[·.]\s*K\s*\)?", "watts por metro kelvin"),
+        (r"(?<![A-Za-z])W\s*/\s*m(?:²|\^\{?2\}?)\b", "watts por metro quadrado"),
+        (r"(?<![A-Za-z])kJ\s*/\s*\(?\s*kg\s*[·.]?\s*K\s*\)?", "quilojoules por quilograma kelvin"),
+        (r"(?<![A-Za-z])J\s*/\s*\(?\s*kg\s*[·.]?\s*K\s*\)?", "joules por quilograma kelvin"),
+        (r"(?<![A-Za-z])kg\s*/\s*\(?\s*m\s*[·.]\s*s\s*\)?", "quilogramas por metro segundo"),
+        (r"(?<![A-Za-z])Pa\s*[·.]\s*s\b", "pascal segundo"),
+        (r"(?<![A-Za-z])N\s*[·.]\s*m\b", "newton metro"),
+        (r"(?<![A-Za-z])N\s*/\s*m(?:²|\^\{?2\}?)\b", "newtons por metro quadrado"),
+        (r"(?<![A-Za-z])kg\s*/\s*m(?:³|\^\{?3\}?)\b", "quilogramas por metro cúbico"),
+        (r"(?<![A-Za-z])m(?:²|\^\{?2\}?)\s*/\s*s\b", "metros quadrados por segundo"),
+        (r"(?<![A-Za-z])m(?:³|\^\{?3\}?)\s*/\s*s\b", "metros cúbicos por segundo"),
+        (r"(?<![A-Za-z])m\s*/\s*s(?:²|\^\{?2\}?)\b", "metros por segundo ao quadrado"),
+        (r"(?<![A-Za-z])m\s*/\s*s\b", "metros por segundo"),
+        (r"(?<![A-Za-z])m(?:²|\^\{?2\}?)\b", "metros quadrados"),
+        (r"(?<![A-Za-z])m(?:³|\^\{?3\}?)\b", "metros cúbicos"),
+    ]
+    for padrao, fala in regras:
+        texto = re.sub(padrao, fala, texto, flags=re.IGNORECASE)
+
+    mapa_sobrescrito = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+
+    def falar_potencia_dez(m):
+        sinal = m.group(1) or m.group(3) or ""
+        expoente = (m.group(2) or m.group(4) or "").translate(mapa_sobrescrito)
+        menos = "menos " if sinal in {"-", "−", "⁻"} else ""
+        return f" vezes dez elevado a {menos}{expoente} "
+
+    texto = re.sub(
+        r"(?:×|x)\s*10\s*(?:([⁺⁻−]?)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\^\s*\{?([+\-−]?)(\d+)\}?)",
+        falar_potencia_dez,
+        texto,
+        flags=re.IGNORECASE,
+    )
+    return texto
+
+
 def preparar_para_fala(texto, pronuncia=True):
     # Converte romanos exclusivamente depois de marcadores estruturais explícitos.
     palavras_estruturais = (
@@ -1411,6 +1451,8 @@ def preparar_para_fala(texto, pronuncia=True):
         if _romano_para_int(m.group(2)) is not None else m.group(0),
         texto,
     )
+    # Expande unidades e notação científica antes das substituições genéricas de / e expoentes.
+    texto = _expandir_si_para_fala(texto)
     simbolos_unidade = sorted(UNIDADES_EXTENSO, key=len, reverse=True)
     padrao_unidade = "|".join(re.escape(s) for s in simbolos_unidade)
     frases_extenso = set(UNIDADES_EXTENSO.values()) | {
