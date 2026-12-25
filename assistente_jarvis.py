@@ -1399,6 +1399,17 @@ PRONUNCIAS_TECNICAS = {
 
 
 def _expandir_si_para_fala(texto):
+    for simbolo, nome in (("C", "Celsius"), ("F", "Fahrenheit"), ("R", "Rankine")):
+        texto = re.sub(
+            rf"(\d+(?:[.,]\d+)?)\s*[°º]\s*{simbolo}\b",
+            rf"\1 graus {nome}",
+            texto,
+            flags=re.IGNORECASE,
+        )
+    texto = re.sub(r"[°º]\s*C\b", "graus Celsius", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"[°º]\s*F\b", "graus Fahrenheit", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"(\d+(?:[.,]\d+)?)\s*K\b", r"\1 kelvin", texto)
+
     regras = [
         (r"(?<![A-Za-z])W\s*/\s*\(?\s*m(?:²|\^\{?2\}?)\s*[·.]\s*K\s*\)?", "watts por metro quadrado kelvin"),
         (r"(?<![A-Za-z])W\s*/\s*\(?\s*m(?:²|\^\{?2\}?)\s*K\s*\)?", "watts por metro quadrado kelvin"),
@@ -4399,7 +4410,9 @@ st.markdown(
 footer {visibility: hidden;}
 [data-testid="stMainMenu"], [data-testid="stAppDeployButton"], [data-testid="stToolbarActions"], [data-testid="stDecoration"] {display: none;}
 [data-testid="stExpandSidebarButton"] {display: flex !important; visibility: visible !important;}
-.block-container {padding-top: 2rem; padding-bottom: 5rem;}
+.block-container {margin-left: auto; margin-right: auto; padding: 2rem 1.25rem 5rem; box-sizing: border-box;}
+[data-testid="stChatMessage"], .stChatMessage {box-sizing: border-box; margin-left: 0; margin-right: 0;}
+[data-testid="stChatMessageContent"] {box-sizing: border-box; padding-right: 1.25rem; margin-left: 0; margin-right: 0; text-align: left;}
 </style>""",
     unsafe_allow_html=True,
 )
